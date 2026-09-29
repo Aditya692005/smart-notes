@@ -1,0 +1,19 @@
+{
+  "name": "smartnotes-backend",
+  "version": "1.0.0",
+  "description": "Backend API for SmartNotes: speech to transcript, notes and mindmap",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.js",
+    "start": "node --env-file=.env src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "mongoose": "^9.10.2"
+  }
+}
