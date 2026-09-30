@@ -1,4 +1,5 @@
 import { Note } from "../models/Note.js";
+import { ApiError } from "../utils/ApiError.js";
 
 // POST /api/notes
 export async function createNote(req, res) {
@@ -15,3 +16,10 @@ export async function getNotes(req, res) {
   res.json(notes);
 }
 
+// GET /api/notes/:id
+export async function getNote(req, res) {
+  const { id } = req.params;
+  const note = await Note.findById(id);
+  if (!note) throw new ApiError(404, "Note not found");
+  res.json(note);
+}
