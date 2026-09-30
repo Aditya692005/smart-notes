@@ -23,3 +23,16 @@ export async function getNote(req, res) {
   if (!note) throw new ApiError(404, "Note not found");
   res.json(note);
 }
+
+// PATCH /api/notes/:id
+export async function updateNote(req, res) {
+  const { id } = req.params;
+  const { title, notes, tags } = req.body;
+  const note = await Note.findByIdAndUpdate(
+    id,
+    { title, notes, tags },
+    { returnDocument: "after", runValidators: true },
+  );
+  if (!note) throw new ApiError(404, "Note not found");
+  res.json(note);
+}
