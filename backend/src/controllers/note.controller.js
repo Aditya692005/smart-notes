@@ -36,3 +36,11 @@ export async function updateNote(req, res) {
   if (!note) throw new ApiError(404, "Note not found");
   res.json(note);
 }
+
+// DELETE /api/notes/:id
+export async function deleteNote(req, res) {
+  const { id } = req.params;
+  const note = await Note.findByIdAndDelete(id);
+  if (!note) throw new ApiError(404, "Note not found");
+  res.status(204).end();
+}
