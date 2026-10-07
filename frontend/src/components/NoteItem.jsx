@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 const statusColors = {
   done: "bg-success",
   failed: "bg-danger",
@@ -9,7 +11,9 @@ function NoteItem({ note, onDelete }) {
   return (
     <div className="list-group-item">
       <div className="d-flex justify-content-between align-items-center">
-        <h3 className="h6 mb-1">{note.title}</h3>
+        <h3 className="h6 mb-1">
+          <Link to={`/notes/${note._id}`}>{note.title}</Link>
+        </h3>
         <div>
           <span className={`badge ${statusClass} me-2`}>{note.status}</span>
           <button
