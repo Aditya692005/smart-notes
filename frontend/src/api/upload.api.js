@@ -1,4 +1,5 @@
 import { request } from "./client.js";
+import { getToken, handleExpiredLogin } from "./token.js";
 
 const BASE_URL = import.meta.env.VITE_API_URL;
 
@@ -21,6 +22,8 @@ export function uploadFile(file, title, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${BASE_URL}/api/upload/file`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
@@ -36,6 +39,7 @@ export function uploadFile(file, title, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(data);
       } else {
+        if (xhr.status === 401 && token) handleExpiredLogin();
         const err = new Error(data.message || "Upload failed");
         err.status = xhr.status;
         reject(err);

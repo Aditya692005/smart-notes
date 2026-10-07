@@ -1,22 +1,36 @@
 import { Routes, Route, Link } from "react-router-dom";
 import Dashboard from "./pages/Dashboard.jsx";
 import NotePage from "./pages/NotePage.jsx";
+import AuthPage from "./pages/AuthPage.jsx";
+import RequireAuth from "./auth/RequireAuth.jsx";
+import { useAuth } from "./auth/authContext.js";
 
 function App() {
+  const { user, logout } = useAuth();
+
   return (
     <div className="container py-4">
-      <h1 className="mb-4">
-        <Link to="/" className="text-decoration-none text-reset">
-          SmartNotes
-        </Link>
-      </h1>
+      <header className="d-flex justify-content-between align-items-center mb-4">
+        <h1 className="mb-0">
+          <Link to="/" className="text-decoration-none text-reset">
+            SmartNotes
+          </Link>
+        </h1>
+        {user && (
+          <div className="d-flex align-items-center gap-2">
+            <span className="text-muted small">{user.name}</span>
+            <button className="btn btn-outline-secondary btn-sm" onClick={logout}>
+              Log out
+            </button>
+          </div>
+        )}
+      </header>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/notes/:id" element={<NotePage />} />
-        <Route
-          path="*"
-          element={<p className="text-muted">Page not found.</p>}
-        />
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/register" element={<AuthPage mode="register" />} />
+        <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
+        <Route path="/notes/:id" element={<RequireAuth><NotePage /></RequireAuth>} />
+        <Route path="*" element={<p className="text-muted">Page not found.</p>} />
       </Routes>
     </div>
   );
