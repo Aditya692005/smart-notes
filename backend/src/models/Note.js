@@ -24,6 +24,7 @@ const noteSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: [
+        "recording",
         "queued",
         "extracting",
         "transcribing",

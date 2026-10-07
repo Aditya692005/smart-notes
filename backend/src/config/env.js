@@ -21,6 +21,9 @@ export const env = {
   ytdlpPath: process.env.YTDLP_PATH || 'yt-dlp',
   maxYoutubeMinutes: Number(process.env.MAX_YOUTUBE_MINUTES) || 180,
 
+  // Live microphone recording
+  maxLiveMinutes: Number(process.env.MAX_LIVE_MINUTES) || 120,
+
   // Speech-to-text
   sttProvider: process.env.STT_PROVIDER || 'deepgram',
   deepgramApiKey: process.env.DEEPGRAM_API_KEY,

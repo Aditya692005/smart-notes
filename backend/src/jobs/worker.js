@@ -17,7 +17,8 @@ import {
 // MongoDB is the queue: a note with status "queued" is a waiting job.
 const CONCURRENCY = 2; // jobs processed at the same time
 const POLL_MS = 10_000; // safety net; normally wakeWorker() starts jobs immediately
-const IN_PROGRESS = ["extracting", "transcribing", "summarizing"];
+// "recording" too: a live recording cut off by a restart is finished from what was saved
+const IN_PROGRESS = ["recording", "extracting", "transcribing", "summarizing"];
 
 let active = 0;
 let ticking = false;
@@ -89,6 +90,9 @@ async function processNote(note) {
     if (!note.transcript?.text) {
       if (note.sourceType === "youtube") {
         await transcribeYoutube(note, tempFiles);
+      } else if (note.sourceType === "live") {
+        // Live notes are transcribed while recording; nothing to redo
+        throw new ApiError(410, "The recording ended before any speech was captured");
       } else {
         await transcribeUpload(note, tempFiles);
       }
