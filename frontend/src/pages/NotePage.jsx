@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getNote, updateNote } from "../api/notes.api.js";
+import { getNote, updateNote, generateNotes } from "../api/notes.api.js";
 import TranscriptView from "../components/TranscriptView.jsx";
+import NotesView from "../components/NotesView.jsx";
+// Loaded only when the Mindmap tab is opened (the drawing library is large)
+const MindmapView = lazy(() => import("../components/MindmapView.jsx"));
 import { formatTime } from "../utils/formatTime.js";
+
+const TABS = [
+  { id: "notes", label: "Notes" },
+  { id: "mindmap", label: "Mindmap" },
+  { id: "transcript", label: "Transcript" },
+];
 
 function NotePage() {
   const { id } = useParams();
@@ -13,6 +22,10 @@ function NotePage() {
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+
+  const [tab, setTab] = useState(null); // null = pick automatically
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState("");
 
   useEffect(() => {
     async function load() {
@@ -45,6 +58,22 @@ function NotePage() {
     }
   }
 
+  async function handleGenerate() {
+    setGenerating(true);
+    setGenerateError("");
+    try {
+      const updated = await generateNotes(id);
+      setNote(updated);
+      setTab("notes");
+    } catch (err) {
+      setGenerateError(err.message);
+      // the backend marked the note as failed; reload to show its saved state
+      getNote(id).then(setNote).catch(() => {});
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="text-center py-5">
@@ -63,6 +92,10 @@ function NotePage() {
       </div>
     );
   }
+
+  const hasTranscript = Boolean(note.transcript?.text);
+  const hasNotes = Boolean(note.notes?.markdown || note.notes?.summary);
+  const activeTab = tab ?? (hasNotes ? "notes" : "transcript");
 
   return (
     <div>
@@ -115,20 +148,66 @@ function NotePage() {
         <dd className="col-sm-9">{new Date(note.updatedAt).toLocaleString()}</dd>
       </dl>
 
-      {note.status === "done" && (
-        <div className="card mb-3">
-          <div className="card-header">Transcript</div>
+      {hasTranscript && (
+        <div className="d-flex align-items-center gap-2 mb-3">
+          <button
+            className="btn btn-outline-primary btn-sm"
+            onClick={handleGenerate}
+            disabled={generating}
+          >
+            {generating ? (
+              <>
+                <span className="spinner-border spinner-border-sm me-2" />
+                Writing notes...
+              </>
+            ) : hasNotes ? (
+              "Regenerate notes"
+            ) : (
+              "Generate notes"
+            )}
+          </button>
+          {generating && (
+            <span className="small text-muted">This can take up to a minute for long recordings.</span>
+          )}
+        </div>
+      )}
+      {generateError && <div className="alert alert-danger">{generateError}</div>}
+
+      {hasTranscript && (
+        <div className="card">
+          <div className="card-header">
+            <ul className="nav nav-tabs card-header-tabs">
+              {TABS.map((t) => (
+                <li key={t.id} className="nav-item">
+                  <button
+                    className={`nav-link ${activeTab === t.id ? "active" : ""}`}
+                    onClick={() => setTab(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
           <div className="card-body">
-            <TranscriptView transcript={note.transcript} />
+            {activeTab === "notes" &&
+              (hasNotes ? (
+                <NotesView notes={note.notes} />
+              ) : (
+                <p className="text-muted mb-0">No notes yet. Click "Generate notes".</p>
+              ))}
+            {activeTab === "mindmap" &&
+              (note.mindmap ? (
+                <Suspense fallback={<div className="spinner-border spinner-border-sm" />}>
+                  <MindmapView markdown={note.mindmap} />
+                </Suspense>
+              ) : (
+                <p className="text-muted mb-0">No mindmap yet. Click "Generate notes".</p>
+              ))}
+            {activeTab === "transcript" && <TranscriptView transcript={note.transcript} />}
           </div>
         </div>
       )}
-
-      <div className="card">
-        <div className="card-body text-muted">
-          Notes and mindmap will appear here (Phase 3).
-        </div>
-      </div>
     </div>
   );
 }
