@@ -21,6 +21,7 @@ export function registerLiveHandlers(socket) {
     const language = LANGUAGES.includes(options?.language) ? options.language : "en";
     try {
       const note = await Note.create({
+        user: socket.data.userId, // set by the login check in sockets/index.js
         title: options?.title?.trim() || defaultTitle(),
         sourceType: "live",
         status: "recording",

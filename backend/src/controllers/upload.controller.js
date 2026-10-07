@@ -18,6 +18,7 @@ export async function uploadFile(req, res) {
   let note;
   try {
     note = await Note.create({
+      user: req.userId,
       title,
       sourceType: getMediaKind(req.file),
       sourceUrl: originalName,
@@ -41,6 +42,7 @@ export async function uploadYoutube(req, res) {
   if (!url) throw new ApiError(400, "Please enter a valid YouTube video link");
 
   const note = await Note.create({
+    user: req.userId,
     title: req.body.title?.trim() || YOUTUBE_DEFAULT_TITLE,
     sourceType: "youtube",
     sourceUrl: url,

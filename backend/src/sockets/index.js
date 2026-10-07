@@ -1,13 +1,34 @@
 import { Server } from "socket.io";
 import { env } from "../config/env.js";
+import { User } from "../models/User.js";
 import { noteEvents } from "../events/noteEvents.js";
+import { verifyToken } from "../utils/token.js";
 import { registerLiveHandlers } from "./live.socket.js";
 
-// Live updates: every note change is pushed to connected browsers as "note:update".
-// (Phase 7 adds login; then updates will go only to the note's owner.)
+const userRoom = (userId) => `user:${userId}`;
+
+// Live connection: note updates ("note:update") and live recording.
+// Only logged-in users can connect, and each only receives their own notes' updates.
 export function attachSockets(httpServer) {
   const io = new Server(httpServer, { cors: { origin: env.clientUrl } });
-  noteEvents.on("update", (note) => io.emit("note:update", note));
-  io.on("connection", (socket) => registerLiveHandlers(socket));
+
+  // Runs once per connection, before anything else: check the login token
+  io.use(async (socket, next) => {
+    try {
+      const userId = verifyToken(socket.handshake.auth?.token);
+      if (!(await User.exists({ _id: userId }))) throw new Error("No such user");
+      socket.data.userId = userId;
+      next();
+    } catch {
+      next(new Error("Unauthorized"));
+    }
+  });
+
+  io.on("connection", (socket) => {
+    socket.join(userRoom(socket.data.userId)); // all of this user's tabs/devices
+    registerLiveHandlers(socket);
+  });
+
+  noteEvents.on("update", ({ userId, note }) => io.to(userRoom(userId)).emit("note:update", note));
   return io;
 }

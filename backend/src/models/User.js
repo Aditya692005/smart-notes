@@ -1,0 +1,21 @@
+import mongoose from "mongoose";
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    // bcrypt hash, never the password itself; not loaded unless asked for
+    passwordHash: { type: String, required: true, select: false },
+  },
+  {
+    timestamps: true,
+    toJSON: {
+      transform: (doc, ret) => {
+        delete ret.passwordHash;
+        return ret;
+      },
+    },
+  },
+);
+
+export const User = mongoose.model("User", userSchema);
