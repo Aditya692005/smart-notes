@@ -1,9 +1,18 @@
 import fs from "node:fs/promises";
+import path from "node:path";
+import { env } from "../config/env.js";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { toSpeechAudio } from "../services/media.service.js";
 import { transcribe } from "../services/stt/index.js";
 import { addNotesToNote } from "../services/notes.service.js";
+import {
+  getVideoInfo,
+  pickCaptionTrack,
+  getCaptions,
+  downloadAudio,
+  YOUTUBE_DEFAULT_TITLE,
+} from "../services/youtube.service.js";
 
 // MongoDB is the queue: a note with status "queued" is a waiting job.
 const CONCURRENCY = 2; // jobs processed at the same time
@@ -71,35 +80,21 @@ async function setStage(note, status, progress) {
   await note.save();
 }
 
-// The pipeline: file -> audio -> transcript -> notes + mindmap.
+// The pipeline: source -> transcript -> notes + mindmap.
 // Steps already done (e.g. the transcript) are skipped, so jobs can resume.
 async function processNote(note) {
   const tempFiles = note.filePath ? [note.filePath] : [];
 
   try {
     if (!note.transcript?.text) {
-      if (!note.filePath || !(await fileExists(note.filePath))) {
-        throw new ApiError(410, "The uploaded file is no longer available. Please upload it again.");
+      if (note.sourceType === "youtube") {
+        await transcribeYoutube(note, tempFiles);
+      } else {
+        await transcribeUpload(note, tempFiles);
       }
-
-      // 1. Audio/video -> small mono MP3
-      await setStage(note, "extracting", 10);
-      const audioPath = await toSpeechAudio(note.filePath);
-      tempFiles.push(audioPath);
-
-      // 2. MP3 -> text
-      await setStage(note, "transcribing", 35);
-      const result = await transcribe(audioPath);
-      note.transcript = {
-        text: result.text,
-        language: result.language,
-        segments: result.segments,
-      };
-      note.duration = result.duration;
-      note.filePath = undefined; // the original file isn't needed any more
     }
 
-    // 3. Text -> study notes + mindmap (skipped if no speech was found)
+    // Text -> study notes + mindmap (skipped if no speech was found)
     if (note.transcript.text) {
       await addNotesToNote(note);
     } else {
@@ -115,7 +110,79 @@ async function processNote(note) {
     await note.save().catch(() => {});
   } finally {
     await Promise.all(tempFiles.map((file) => fs.rm(file, { force: true })));
+    await removeFilesStartingWith(String(note._id)); // e.g. half-finished YouTube downloads
   }
+}
+
+async function transcribeUpload(note, tempFiles) {
+  if (!note.filePath || !(await fileExists(note.filePath))) {
+    throw new ApiError(410, "The uploaded file is no longer available. Please upload it again.");
+  }
+  await transcribeMediaFile(note, note.filePath, tempFiles);
+  note.filePath = undefined; // the original file isn't needed any more
+}
+
+// Any audio/video file -> small mono MP3 (FFmpeg) -> text (speech-to-text)
+async function transcribeMediaFile(note, inputPath, tempFiles) {
+  await setStage(note, "extracting", 10);
+  const audioPath = await toSpeechAudio(inputPath);
+  tempFiles.push(audioPath);
+
+  await setStage(note, "transcribing", 35);
+  const result = await transcribe(audioPath);
+  note.transcript = {
+    text: result.text,
+    language: result.language,
+    segments: result.segments,
+    source: "speech-to-text",
+  };
+  note.duration = result.duration;
+}
+
+// YouTube: use the video's captions if it has them (fast, free);
+// otherwise download the audio and transcribe it like an uploaded file.
+async function transcribeYoutube(note, tempFiles) {
+  await setStage(note, "extracting", 5);
+  const info = await getVideoInfo(note.sourceUrl);
+  if (info.duration > env.maxYoutubeMinutes * 60) {
+    throw new ApiError(422, `Videos longer than ${env.maxYoutubeMinutes} minutes aren't supported`);
+  }
+  if (note.title === YOUTUBE_DEFAULT_TITLE && info.title) note.title = info.title;
+  note.duration = info.duration;
+
+  const outputBase = path.join(env.uploadDir, String(note._id));
+  const track = pickCaptionTrack(info);
+  if (track) {
+    await setStage(note, "transcribing", 30);
+    try {
+      const segments = await getCaptions(note.sourceUrl, track, outputBase);
+      if (segments.length) {
+        note.transcript = {
+          text: segments.map((segment) => segment.text).join(" "),
+          language: track.lang.replace(/-orig$/, ""),
+          segments,
+          source: track.auto ? "auto-captions" : "captions",
+        };
+        return;
+      }
+    } catch (err) {
+      console.warn(`Captions failed for ${note.sourceUrl}, using audio instead:`, err.message);
+    }
+  }
+
+  await setStage(note, "extracting", 8);
+  const audioFile = await downloadAudio(note.sourceUrl, outputBase);
+  tempFiles.push(audioFile);
+  await transcribeMediaFile(note, audioFile, tempFiles);
+}
+
+async function removeFilesStartingWith(prefix) {
+  const names = await fs.readdir(env.uploadDir).catch(() => []);
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => fs.rm(path.join(env.uploadDir, name), { force: true })),
+  );
 }
 
 async function fileExists(filePath) {

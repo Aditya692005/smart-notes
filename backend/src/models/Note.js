@@ -42,6 +42,8 @@ const noteSchema = new mongoose.Schema(
     transcript: {
       text: String,
       language: String,
+      // where the text came from: "speech-to-text", "captions" or "auto-captions"
+      source: String,
       segments: [segmentSchema],
     },
 

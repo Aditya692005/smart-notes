@@ -17,6 +17,10 @@ export const env = {
   uploadDir: fileURLToPath(new URL('../../uploads', import.meta.url)),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB) || 100,
 
+  // YouTube
+  ytdlpPath: process.env.YTDLP_PATH || 'yt-dlp',
+  maxYoutubeMinutes: Number(process.env.MAX_YOUTUBE_MINUTES) || 180,
+
   // Speech-to-text
   sttProvider: process.env.STT_PROVIDER || 'deepgram',
   deepgramApiKey: process.env.DEEPGRAM_API_KEY,

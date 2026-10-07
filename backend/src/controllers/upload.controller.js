@@ -4,6 +4,7 @@ import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { getMediaKind } from "../middleware/upload.middleware.js";
 import { wakeWorker } from "../jobs/worker.js";
+import { parseYoutubeUrl, YOUTUBE_DEFAULT_TITLE } from "../services/youtube.service.js";
 
 // POST /api/upload/file  (multipart: media=<file>, title=<optional>)
 // Saves the file and queues it; the background worker does the processing.
@@ -31,4 +32,22 @@ export async function uploadFile(req, res) {
 
   wakeWorker();
   res.status(202).json(note); // 202 Accepted: "received, working on it"
+}
+
+// POST /api/upload/youtube  (JSON: { url, title? })
+// Queues the video; the worker fetches captions or audio in the background.
+export async function uploadYoutube(req, res) {
+  const url = parseYoutubeUrl(req.body.url);
+  if (!url) throw new ApiError(400, "Please enter a valid YouTube video link");
+
+  const note = await Note.create({
+    title: req.body.title?.trim() || YOUTUBE_DEFAULT_TITLE,
+    sourceType: "youtube",
+    sourceUrl: url,
+    status: "queued",
+    progress: 0,
+  });
+
+  wakeWorker();
+  res.status(202).json(note);
 }
