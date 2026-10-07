@@ -1,15 +1,18 @@
 import { useState } from "react";
 import UploadForm from "./UploadForm.jsx";
 import YoutubeForm from "./YoutubeForm.jsx";
+import LiveRecorder from "./LiveRecorder.jsx";
 
 const SOURCES = [
   { id: "file", label: "Upload file" },
   { id: "youtube", label: "YouTube link" },
+  { id: "live", label: "Record live" },
 ];
 
 // The "add a recording" card: one tab per kind of input
 function NewNotePanel({ onCreated }) {
   const [source, setSource] = useState("file");
+  const [recording, setRecording] = useState(false); // lock the tabs while recording
 
   return (
     <div className="card mb-4">
@@ -20,6 +23,7 @@ function NewNotePanel({ onCreated }) {
               <button
                 className={`nav-link ${source === s.id ? "active" : ""}`}
                 onClick={() => setSource(s.id)}
+                disabled={recording && source !== s.id}
               >
                 {s.label}
               </button>
@@ -30,6 +34,7 @@ function NewNotePanel({ onCreated }) {
       <div className="card-body">
         {source === "file" && <UploadForm onUploaded={onCreated} />}
         {source === "youtube" && <YoutubeForm onSubmitted={onCreated} />}
+        {source === "live" && <LiveRecorder onFinished={onCreated} onActiveChange={setRecording} />}
       </div>
     </div>
   );

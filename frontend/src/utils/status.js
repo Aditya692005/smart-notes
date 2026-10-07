@@ -1,4 +1,5 @@
 export const STATUS_LABELS = {
+  recording: "Recording",
   queued: "Waiting in queue",
   extracting: "Preparing audio",
   transcribing: "Transcribing speech",
@@ -7,7 +8,7 @@ export const STATUS_LABELS = {
   failed: "Failed",
 };
 
-const PROCESSING = ["queued", "extracting", "transcribing", "summarizing"];
+const PROCESSING = ["recording", "queued", "extracting", "transcribing", "summarizing"];
 
 export function isProcessing(status) {
   return PROCESSING.includes(status);

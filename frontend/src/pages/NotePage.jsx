@@ -148,7 +148,9 @@ function NotePage() {
         <div className="card card-body mt-3">
           <ProgressStatus status={note.status} progress={note.progress} />
           <p className="small text-muted mt-2 mb-0">
-            You can leave this page; processing continues in the background.
+            {note.status === "recording"
+              ? "This note is being recorded live. Notes are written when the recording stops."
+              : "You can leave this page; processing continues in the background."}
           </p>
         </div>
       )}
