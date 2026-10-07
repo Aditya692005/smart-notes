@@ -1,4 +1,6 @@
+import multer from 'multer';
 import { ApiError } from '../utils/ApiError.js';
+import { env } from '../config/env.js';
 
 export function notFound(req, res, next) {
   next(new ApiError(404, `Route not found: ${req.originalUrl}`));
@@ -16,6 +18,15 @@ export function errorHandler(err, req, res, next) {
   // Schema validation failed, e.g. missing title
   if (err.name === 'ValidationError') {
     status = 400;
+  }
+  // Upload problems (file too big, wrong field name, ...)
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      status = 413;
+      message = `File too large (max ${env.maxUploadMb} MB)`;
+    } else {
+      status = 400;
+    }
   }
 
   if (status === 500) console.error(err);

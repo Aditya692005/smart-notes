@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import cors from "cors";
 import { notFound, errorHandler } from "./middleware/error.middleware.js";
 import noteRoutes from "./routes/note.routes.js";
+import uploadRoutes from "./routes/upload.routes.js";
 
 const app = express();
 
@@ -15,6 +16,7 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 app.use("/api/notes", noteRoutes);
+app.use("/api/upload", uploadRoutes);
 
 // Error handling
 app.use(notFound);

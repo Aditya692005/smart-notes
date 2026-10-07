@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 const required = ['MONGO_URI'];
 
 for (const key of required) {
@@ -10,4 +12,12 @@ export const env = {
   port: process.env.PORT || 5000,
   mongoUri: process.env.MONGO_URI,
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+
+  // Uploads: temporary media files live in backend/uploads/
+  uploadDir: fileURLToPath(new URL('../../uploads', import.meta.url)),
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB) || 100,
+
+  // Speech-to-text
+  sttProvider: process.env.STT_PROVIDER || 'deepgram',
+  deepgramApiKey: process.env.DEEPGRAM_API_KEY,
 };

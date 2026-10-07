@@ -1,6 +1,5 @@
 import { Router } from "express";
 import {
-  createNote,
   getNotes,
   getNote,
   updateNote,
@@ -9,7 +8,6 @@ import {
 
 const router = Router();
 
-router.post("/", createNote);
 router.get("/", getNotes);
 router.get("/:id", getNote);
 router.patch("/:id", updateNote);
