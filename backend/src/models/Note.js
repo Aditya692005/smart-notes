@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { publishNoteUpdate } from "../events/noteEvents.js";
 
 const segmentSchema = new mongoose.Schema(
   {
@@ -35,6 +36,9 @@ const noteSchema = new mongoose.Schema(
     progress: { type: Number, default: 0 },
     error: String,
 
+    // Uploaded file waiting to be processed (internal: never sent to clients)
+    filePath: { type: String, select: false },
+
     transcript: {
       text: String,
       language: String,
@@ -52,7 +56,18 @@ const noteSchema = new mongoose.Schema(
     mindmap: String, // markdown outline, rendered by markmap
     tags: [String],
   },
-  { timestamps: true }, // adds createdAt / updatedAt automatically
+  {
+    timestamps: true, // adds createdAt / updatedAt automatically
+    toJSON: {
+      transform: (doc, ret) => {
+        delete ret.filePath;
+        return ret;
+      },
+    },
+  },
 );
+
+// Every save (status/progress changes included) is announced for live updates
+noteSchema.post("save", (doc) => publishNoteUpdate(doc));
 
 export const Note = mongoose.model("Note", noteSchema);

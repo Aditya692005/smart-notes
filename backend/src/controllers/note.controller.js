@@ -1,6 +1,7 @@
+import fs from "node:fs/promises";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
-import { addNotesToNote } from "../services/notes.service.js";
+import { wakeWorker } from "../jobs/worker.js";
 
 // GET /api/notes
 export async function getNotes(req, res) {
@@ -31,29 +32,32 @@ export async function updateNote(req, res) {
   res.json(note);
 }
 
-// POST /api/notes/:id/generate -> (re)generate notes + mindmap from the saved transcript
+// POST /api/notes/:id/generate -> queue (re)generating notes + mindmap from the transcript
 export async function generateNotes(req, res) {
   const note = await Note.findById(req.params.id);
   if (!note) throw new ApiError(404, "Note not found");
   if (!note.transcript?.text) {
     throw new ApiError(400, "This note has no transcript to generate notes from");
   }
-
-  try {
-    await addNotesToNote(note);
-  } catch (err) {
-    note.status = "failed";
-    note.error = err.message;
-    await note.save().catch(() => {});
-    throw err;
+  if (!["done", "failed"].includes(note.status)) {
+    throw new ApiError(409, "This note is already being processed");
   }
-  res.json(note);
+
+  // The worker sees the transcript is there and only runs the notes step
+  note.status = "queued";
+  note.progress = 0;
+  note.error = undefined;
+  await note.save();
+  wakeWorker();
+  res.status(202).json(note);
 }
 
 // DELETE /api/notes/:id
 export async function deleteNote(req, res) {
   const { id } = req.params;
-  const note = await Note.findByIdAndDelete(id);
+  const note = await Note.findByIdAndDelete(id).select("+filePath");
   if (!note) throw new ApiError(404, "Note not found");
+  // A queued upload still has its file on disk
+  if (note.filePath) await fs.rm(note.filePath, { force: true });
   res.status(204).end();
 }
