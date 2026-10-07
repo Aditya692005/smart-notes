@@ -1,13 +1,10 @@
 const BASE_URL = import.meta.env.VITE_API_URL;
 
-// Generic helper: every API call goes through here
+// Generic JSON helper: every API call except file uploads goes through here
 export async function request(path, { method = "GET", body } = {}) {
   const options = { method, headers: {} };
 
-  if (body instanceof FormData) {
-    // File uploads: the browser sets the multipart Content-Type (with boundary) itself
-    options.body = body;
-  } else if (body !== undefined) {
+  if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }

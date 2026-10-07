@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import ProgressStatus from "./ProgressStatus.jsx";
+import { STATUS_LABELS, isProcessing } from "../utils/status.js";
 
 const statusColors = {
   done: "bg-success",
@@ -6,7 +8,8 @@ const statusColors = {
 };
 
 function NoteItem({ note, onDelete }) {
-  const statusClass = statusColors[note.status] || "bg-secondary";
+  const processing = isProcessing(note.status);
+  const statusClass = statusColors[note.status] || (processing ? "bg-primary" : "bg-secondary");
 
   return (
     <div className="list-group-item">
@@ -15,7 +18,9 @@ function NoteItem({ note, onDelete }) {
           <Link to={`/notes/${note._id}`}>{note.title}</Link>
         </h3>
         <div>
-          <span className={`badge ${statusClass} me-2`}>{note.status}</span>
+          <span className={`badge ${statusClass} me-2`}>
+            {STATUS_LABELS[note.status] || note.status}
+          </span>
           <button
             className="btn btn-sm btn-outline-danger"
             onClick={() => onDelete(note._id)}
@@ -30,6 +35,11 @@ function NoteItem({ note, onDelete }) {
         </span>
         {new Date(note.createdAt).toLocaleString()}
       </div>
+      {processing && (
+        <div className="mt-2">
+          <ProgressStatus status={note.status} progress={note.progress} compact />
+        </div>
+      )}
     </div>
   );
 }

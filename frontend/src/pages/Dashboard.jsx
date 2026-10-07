@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getNotes, deleteNote } from "../api/notes.api.js";
+import { socket } from "../api/socket.js";
 import NoteItem from "../components/NoteItem.jsx";
 import UploadForm from "../components/UploadForm.jsx";
 
@@ -25,14 +26,31 @@ function Dashboard() {
     load();
   }, [reloadKey]);
 
-  // Successful upload: open the new note to read its transcript
+  // Live updates: change the matching note in the list (or add a new one at the top)
+  useEffect(() => {
+    function handleUpdate(update) {
+      setNotes((prev) =>
+        prev.some((note) => note._id === update._id)
+          ? prev.map((note) => (note._id === update._id ? { ...note, ...update } : note))
+          : [update, ...prev],
+      );
+    }
+    // After the connection drops and comes back, reload in case we missed updates
+    function handleReconnect() {
+      setReloadKey((key) => key + 1);
+    }
+
+    socket.on("note:update", handleUpdate);
+    socket.io.on("reconnect", handleReconnect);
+    return () => {
+      socket.off("note:update", handleUpdate);
+      socket.io.off("reconnect", handleReconnect);
+    };
+  }, []);
+
+  // Upload accepted: open the new note to watch it being processed
   function handleUploaded(note) {
     navigate(`/notes/${note._id}`);
-  }
-
-  // Failed upload: the backend saved a "failed" note, so refresh the list to show it
-  function handleUploadFailed() {
-    setReloadKey((key) => key + 1);
   }
 
   async function handleDelete(id) {
@@ -61,7 +79,7 @@ function Dashboard() {
 
   return (
     <div>
-      <UploadForm onUploaded={handleUploaded} onFailed={handleUploadFailed} />
+      <UploadForm onUploaded={handleUploaded} />
       <h2 className="h4 mb-3">Your notes</h2>
       {notes.length === 0 ? (
         <p className="text-muted">No notes yet. Upload a recording to get started.</p>

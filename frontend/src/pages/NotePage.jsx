@@ -1,11 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getNote, updateNote, generateNotes } from "../api/notes.api.js";
+import { socket } from "../api/socket.js";
 import TranscriptView from "../components/TranscriptView.jsx";
 import NotesView from "../components/NotesView.jsx";
+import ProgressStatus from "../components/ProgressStatus.jsx";
+import { formatTime } from "../utils/formatTime.js";
+import { STATUS_LABELS, isProcessing } from "../utils/status.js";
+
 // Loaded only when the Mindmap tab is opened (the drawing library is large)
 const MindmapView = lazy(() => import("../components/MindmapView.jsx"));
-import { formatTime } from "../utils/formatTime.js";
 
 const TABS = [
   { id: "notes", label: "Notes" },
@@ -24,7 +28,6 @@ function NotePage() {
   const [saveMessage, setSaveMessage] = useState("");
 
   const [tab, setTab] = useState(null); // null = pick automatically
-  const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState("");
 
   useEffect(() => {
@@ -40,6 +43,28 @@ function NotePage() {
       }
     }
     load();
+  }, [id]);
+
+  // Live updates for this note while it is being processed
+  useEffect(() => {
+    function reloadNote() {
+      getNote(id).then(setNote).catch(() => {});
+    }
+    function handleUpdate(update) {
+      if (update._id !== id) return;
+      if (update.status === "done" || update.status === "failed") {
+        reloadNote(); // fetch the finished transcript / notes / mindmap
+      } else {
+        setNote((prev) => (prev ? { ...prev, ...update } : prev));
+      }
+    }
+
+    socket.on("note:update", handleUpdate);
+    socket.io.on("reconnect", reloadNote); // catch up on anything missed while offline
+    return () => {
+      socket.off("note:update", handleUpdate);
+      socket.io.off("reconnect", reloadNote);
+    };
   }, [id]);
 
   async function handleSave(e) {
@@ -58,19 +83,15 @@ function NotePage() {
     }
   }
 
+  // Queues the job; progress then arrives through live updates
   async function handleGenerate() {
-    setGenerating(true);
     setGenerateError("");
     try {
-      const updated = await generateNotes(id);
-      setNote(updated);
+      const queued = await generateNotes(id);
+      setNote(queued);
       setTab("notes");
     } catch (err) {
       setGenerateError(err.message);
-      // the backend marked the note as failed; reload to show its saved state
-      getNote(id).then(setNote).catch(() => {});
-    } finally {
-      setGenerating(false);
     }
   }
 
@@ -93,6 +114,7 @@ function NotePage() {
     );
   }
 
+  const processing = isProcessing(note.status);
   const hasTranscript = Boolean(note.transcript?.text);
   const hasNotes = Boolean(note.notes?.markdown || note.notes?.summary);
   const activeTab = tab ?? (hasNotes ? "notes" : "transcript");
@@ -116,6 +138,15 @@ function NotePage() {
       </form>
       {saveMessage && <p className="small text-muted">{saveMessage}</p>}
 
+      {processing && (
+        <div className="card card-body mt-3">
+          <ProgressStatus status={note.status} progress={note.progress} />
+          <p className="small text-muted mt-2 mb-0">
+            You can leave this page; processing continues in the background.
+          </p>
+        </div>
+      )}
+
       {note.status === "failed" && (
         <div className="alert alert-danger mt-3">
           Processing failed: {note.error || "unknown error"}
@@ -129,7 +160,7 @@ function NotePage() {
           {note.sourceUrl && <span className="text-muted"> ({note.sourceUrl})</span>}
         </dd>
         <dt className="col-sm-3">Status</dt>
-        <dd className="col-sm-9">{note.status}</dd>
+        <dd className="col-sm-9">{STATUS_LABELS[note.status] || note.status}</dd>
         {note.duration > 0 && (
           <>
             <dt className="col-sm-3">Duration</dt>
@@ -148,27 +179,11 @@ function NotePage() {
         <dd className="col-sm-9">{new Date(note.updatedAt).toLocaleString()}</dd>
       </dl>
 
-      {hasTranscript && (
-        <div className="d-flex align-items-center gap-2 mb-3">
-          <button
-            className="btn btn-outline-primary btn-sm"
-            onClick={handleGenerate}
-            disabled={generating}
-          >
-            {generating ? (
-              <>
-                <span className="spinner-border spinner-border-sm me-2" />
-                Writing notes...
-              </>
-            ) : hasNotes ? (
-              "Regenerate notes"
-            ) : (
-              "Generate notes"
-            )}
+      {hasTranscript && !processing && (
+        <div className="mb-3">
+          <button className="btn btn-outline-primary btn-sm" onClick={handleGenerate}>
+            {hasNotes ? "Regenerate notes" : "Generate notes"}
           </button>
-          {generating && (
-            <span className="small text-muted">This can take up to a minute for long recordings.</span>
-          )}
         </div>
       )}
       {generateError && <div className="alert alert-danger">{generateError}</div>}
@@ -194,7 +209,9 @@ function NotePage() {
               (hasNotes ? (
                 <NotesView notes={note.notes} />
               ) : (
-                <p className="text-muted mb-0">No notes yet. Click "Generate notes".</p>
+                <p className="text-muted mb-0">
+                  {processing ? "Notes are being written..." : 'No notes yet. Click "Generate notes".'}
+                </p>
               ))}
             {activeTab === "mindmap" &&
               (note.mindmap ? (
@@ -202,7 +219,9 @@ function NotePage() {
                   <MindmapView markdown={note.mindmap} />
                 </Suspense>
               ) : (
-                <p className="text-muted mb-0">No mindmap yet. Click "Generate notes".</p>
+                <p className="text-muted mb-0">
+                  {processing ? "The mindmap is being drawn..." : 'No mindmap yet. Click "Generate notes".'}
+                </p>
               ))}
             {activeTab === "transcript" && <TranscriptView transcript={note.transcript} />}
           </div>
