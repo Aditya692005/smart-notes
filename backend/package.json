@@ -12,9 +12,11 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@google/genai": "^2.27.0",
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "mongoose": "^9.10.2",
-    "multer": "^2.4.0"
+    "multer": "^2.4.0",
+    "zod": "^4.6.5"
   }
 }

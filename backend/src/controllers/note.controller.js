@@ -1,5 +1,6 @@
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
+import { addNotesToNote } from "../services/notes.service.js";
 
 // GET /api/notes
 export async function getNotes(req, res) {
@@ -27,6 +28,25 @@ export async function updateNote(req, res) {
     { returnDocument: "after", runValidators: true },
   );
   if (!note) throw new ApiError(404, "Note not found");
+  res.json(note);
+}
+
+// POST /api/notes/:id/generate -> (re)generate notes + mindmap from the saved transcript
+export async function generateNotes(req, res) {
+  const note = await Note.findById(req.params.id);
+  if (!note) throw new ApiError(404, "Note not found");
+  if (!note.transcript?.text) {
+    throw new ApiError(400, "This note has no transcript to generate notes from");
+  }
+
+  try {
+    await addNotesToNote(note);
+  } catch (err) {
+    note.status = "failed";
+    note.error = err.message;
+    await note.save().catch(() => {});
+    throw err;
+  }
   res.json(note);
 }
 

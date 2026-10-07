@@ -5,6 +5,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { getMediaKind } from "../middleware/upload.middleware.js";
 import { toSpeechAudio } from "../services/media.service.js";
 import { transcribe } from "../services/stt/index.js";
+import { addNotesToNote } from "../services/notes.service.js";
 
 // POST /api/upload/file  (multipart: media=<file>, title=<optional>)
 export async function uploadFile(req, res) {
@@ -44,9 +45,15 @@ export async function uploadFile(req, res) {
       segments: result.segments,
     };
     note.duration = result.duration;
-    note.status = "done";
-    note.progress = 100;
-    await note.save();
+
+    // 3. Text -> study notes + mindmap (skipped if no speech was found)
+    if (result.text) {
+      await addNotesToNote(note);
+    } else {
+      note.status = "done";
+      note.progress = 100;
+      await note.save();
+    }
 
     res.status(201).json(note);
   } catch (err) {

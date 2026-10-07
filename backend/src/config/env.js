@@ -20,4 +20,9 @@ export const env = {
   // Speech-to-text
   sttProvider: process.env.STT_PROVIDER || 'deepgram',
   deepgramApiKey: process.env.DEEPGRAM_API_KEY,
+
+  // AI notes + mindmap
+  llmProvider: process.env.LLM_PROVIDER || 'gemini',
+  llmModel: process.env.LLM_MODEL, // optional; tried before the provider's default models
+  geminiApiKey: process.env.GEMINI_API_KEY,
 };
