@@ -25,8 +25,7 @@ function UploadForm({ onUploaded }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="card card-body mb-4">
-      <h2 className="h5 mb-3">Upload audio or video</h2>
+    <form onSubmit={handleSubmit}>
       <div className="row g-2">
         <div className="col-md-5">
           <input

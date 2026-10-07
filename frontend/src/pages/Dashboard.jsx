@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { getNotes, deleteNote } from "../api/notes.api.js";
 import { socket } from "../api/socket.js";
 import NoteItem from "../components/NoteItem.jsx";
-import UploadForm from "../components/UploadForm.jsx";
+import NewNotePanel from "../components/NewNotePanel.jsx";
 
 function Dashboard() {
   const [notes, setNotes] = useState([]);
@@ -48,8 +48,8 @@ function Dashboard() {
     };
   }, []);
 
-  // Upload accepted: open the new note to watch it being processed
-  function handleUploaded(note) {
+  // Upload / link accepted: open the new note to watch it being processed
+  function handleCreated(note) {
     navigate(`/notes/${note._id}`);
   }
 
@@ -79,7 +79,7 @@ function Dashboard() {
 
   return (
     <div>
-      <UploadForm onUploaded={handleUploaded} />
+      <NewNotePanel onCreated={handleCreated} />
       <h2 className="h4 mb-3">Your notes</h2>
       {notes.length === 0 ? (
         <p className="text-muted">No notes yet. Upload a recording to get started.</p>

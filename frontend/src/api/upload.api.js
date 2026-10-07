@@ -1,4 +1,14 @@
+import { request } from "./client.js";
+
 const BASE_URL = import.meta.env.VITE_API_URL;
+
+// Queue a YouTube video; the backend answers right away with the new note
+export function submitYoutube(url, title) {
+  return request("/api/upload/youtube", {
+    method: "POST",
+    body: { url, ...(title && { title }) },
+  });
+}
 
 // Upload an audio/video file. The backend saves it, queues processing and answers
 // right away with the new note (status "queued").

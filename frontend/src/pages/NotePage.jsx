@@ -11,6 +11,12 @@ import { STATUS_LABELS, isProcessing } from "../utils/status.js";
 // Loaded only when the Mindmap tab is opened (the drawing library is large)
 const MindmapView = lazy(() => import("../components/MindmapView.jsx"));
 
+const TRANSCRIPT_SOURCES = {
+  "speech-to-text": "Speech-to-text (Deepgram)",
+  captions: "YouTube captions",
+  "auto-captions": "YouTube auto-generated captions",
+};
+
 const TABS = [
   { id: "notes", label: "Notes" },
   { id: "mindmap", label: "Mindmap" },
@@ -157,8 +163,21 @@ function NotePage() {
         <dt className="col-sm-3">Source</dt>
         <dd className="col-sm-9">
           {note.sourceType}
-          {note.sourceUrl && <span className="text-muted"> ({note.sourceUrl})</span>}
+          {note.sourceType === "youtube" ? (
+            <>
+              {" "}
+              (<a href={note.sourceUrl} target="_blank" rel="noreferrer">watch on YouTube</a>)
+            </>
+          ) : (
+            note.sourceUrl && <span className="text-muted"> ({note.sourceUrl})</span>
+          )}
         </dd>
+        {note.transcript?.source && (
+          <>
+            <dt className="col-sm-3">Transcript from</dt>
+            <dd className="col-sm-9">{TRANSCRIPT_SOURCES[note.transcript.source] || note.transcript.source}</dd>
+          </>
+        )}
         <dt className="col-sm-3">Status</dt>
         <dd className="col-sm-9">{STATUS_LABELS[note.status] || note.status}</dd>
         {note.duration > 0 && (
