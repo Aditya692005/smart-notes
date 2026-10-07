@@ -4,7 +4,10 @@ const BASE_URL = import.meta.env.VITE_API_URL;
 export async function request(path, { method = "GET", body } = {}) {
   const options = { method, headers: {} };
 
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // File uploads: the browser sets the multipart Content-Type (with boundary) itself
+    options.body = body;
+  } else if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
