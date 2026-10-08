@@ -5,11 +5,20 @@ import { socket } from "../api/socket.js";
 import NoteItem from "../components/NoteItem.jsx";
 import NewNotePanel from "../components/NewNotePanel.jsx";
 
+const SOURCE_FILTERS = [
+  { id: "all", label: "All sources" },
+  { id: "upload", label: "Uploads" },
+  { id: "youtube", label: "YouTube" },
+  { id: "live", label: "Live recordings" },
+];
+
 function Dashboard() {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -63,6 +72,14 @@ function Dashboard() {
     }
   }
 
+  const query = search.trim().toLowerCase();
+  const visibleNotes = notes.filter(
+    (note) =>
+      (!query || note.title.toLowerCase().includes(query)) &&
+      (sourceFilter === "all" ||
+        (sourceFilter === "upload" ? ["audio", "video"].includes(note.sourceType) : note.sourceType === sourceFilter)),
+  );
+
   if (loading) {
     return (
       <div className="text-center py-5">
@@ -80,12 +97,40 @@ function Dashboard() {
   return (
     <div>
       <NewNotePanel onCreated={handleCreated} />
-      <h2 className="h4 mb-3">Your notes</h2>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 className="h4 mb-0">Your notes</h2>
+        {notes.length > 0 && (
+          <div className="d-flex gap-2">
+            <input
+              type="search"
+              className="form-control form-control-sm"
+              placeholder="Search titles..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search notes"
+            />
+            <select
+              className="form-select form-select-sm w-auto"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              aria-label="Filter by source"
+            >
+              {SOURCE_FILTERS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
       {notes.length === 0 ? (
         <p className="text-muted">No notes yet. Upload a recording to get started.</p>
+      ) : visibleNotes.length === 0 ? (
+        <p className="text-muted">No notes match your search.</p>
       ) : (
         <div className="list-group">
-          {notes.map((note) => (
+          {visibleNotes.map((note) => (
             <NoteItem key={note._id} note={note} onDelete={handleDelete} />
           ))}
         </div>

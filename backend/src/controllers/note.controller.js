@@ -22,13 +22,13 @@ export async function getNote(req, res) {
   res.json(note);
 }
 
-// PATCH /api/notes/:id
+// PATCH /api/notes/:id -> edit title / notes / mindmap / tags
 export async function updateNote(req, res) {
   const { id } = req.params;
-  const { title, notes, tags } = req.body;
+  const { title, notes, mindmap, tags } = req.body;
   const note = await Note.findOneAndUpdate(
     { _id: id, user: req.userId },
-    { title, notes, tags },
+    { title, notes, mindmap, tags },
     { returnDocument: "after", runValidators: true },
   );
   if (!note) throw new ApiError(404, "Note not found");

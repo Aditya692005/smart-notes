@@ -5,6 +5,13 @@ import { socket } from "../api/socket.js";
 import TranscriptView from "../components/TranscriptView.jsx";
 import NotesView from "../components/NotesView.jsx";
 import ProgressStatus from "../components/ProgressStatus.jsx";
+import EditTextForm from "../components/EditTextForm.jsx";
+import PrintableNote from "../components/PrintableNote.jsx";
+import {
+  downloadFile,
+  noteToMarkdown,
+  safeFileName,
+} from "../utils/exportNote.js";
 import { formatTime } from "../utils/formatTime.js";
 import { STATUS_LABELS, isProcessing } from "../utils/status.js";
 
@@ -35,6 +42,7 @@ function NotePage() {
 
   const [tab, setTab] = useState(null); // null = pick automatically
   const [generateError, setGenerateError] = useState("");
+  const [editing, setEditing] = useState(null); // null | "notes" | "mindmap"
 
   useEffect(() => {
     async function load() {
@@ -54,7 +62,9 @@ function NotePage() {
   // Live updates for this note while it is being processed
   useEffect(() => {
     function reloadNote() {
-      getNote(id).then(setNote).catch(() => {});
+      getNote(id)
+        .then(setNote)
+        .catch(() => {});
     }
     function handleUpdate(update) {
       if (update._id !== id) return;
@@ -101,6 +111,33 @@ function NotePage() {
     }
   }
 
+  async function saveNotes({ summary, markdown }) {
+    const updated = await updateNote(id, {
+      notes: { ...note.notes, summary, markdown },
+    });
+    setNote(updated);
+    setEditing(null);
+  }
+
+  async function saveMindmap({ mindmap }) {
+    const updated = await updateNote(id, { mindmap });
+    setNote(updated);
+    setEditing(null);
+  }
+
+  function downloadMarkdown() {
+    downloadFile(
+      `${safeFileName(note.title)}.md`,
+      noteToMarkdown(note),
+      "text/markdown",
+    );
+  }
+
+  function openTab(tabId) {
+    setTab(tabId);
+    setEditing(null);
+  }
+
   if (loading) {
     return (
       <div className="text-center py-5">
@@ -127,127 +164,234 @@ function NotePage() {
 
   return (
     <div>
-      <Link to="/" className="d-inline-block mb-3">
-        Back to notes
-      </Link>
+      <div className="d-print-none">
+        <Link to="/" className="d-inline-block mb-3">
+          Back to notes
+        </Link>
 
-      <form onSubmit={handleSave} className="d-flex gap-2 mb-2">
-        <input
-          className="form-control"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          required
-        />
-        <button className="btn btn-primary" disabled={saving || title === note.title}>
-          {saving ? "Saving..." : "Rename"}
-        </button>
-      </form>
-      {saveMessage && <p className="small text-muted">{saveMessage}</p>}
-
-      {processing && (
-        <div className="card card-body mt-3">
-          <ProgressStatus status={note.status} progress={note.progress} />
-          <p className="small text-muted mt-2 mb-0">
-            {note.status === "recording"
-              ? "This note is being recorded live. Notes are written when the recording stops."
-              : "You can leave this page; processing continues in the background."}
-          </p>
-        </div>
-      )}
-
-      {note.status === "failed" && (
-        <div className="alert alert-danger mt-3">
-          Processing failed: {note.error || "unknown error"}
-        </div>
-      )}
-
-      <dl className="row mt-4">
-        <dt className="col-sm-3">Source</dt>
-        <dd className="col-sm-9">
-          {note.sourceType}
-          {note.sourceType === "youtube" ? (
-            <>
-              {" "}
-              (<a href={note.sourceUrl} target="_blank" rel="noreferrer">watch on YouTube</a>)
-            </>
-          ) : (
-            note.sourceUrl && <span className="text-muted"> ({note.sourceUrl})</span>
-          )}
-        </dd>
-        {note.transcript?.source && (
-          <>
-            <dt className="col-sm-3">Transcript from</dt>
-            <dd className="col-sm-9">{TRANSCRIPT_SOURCES[note.transcript.source] || note.transcript.source}</dd>
-          </>
-        )}
-        <dt className="col-sm-3">Status</dt>
-        <dd className="col-sm-9">{STATUS_LABELS[note.status] || note.status}</dd>
-        {note.duration > 0 && (
-          <>
-            <dt className="col-sm-3">Duration</dt>
-            <dd className="col-sm-9">{formatTime(note.duration)}</dd>
-          </>
-        )}
-        {note.transcript?.language && (
-          <>
-            <dt className="col-sm-3">Language</dt>
-            <dd className="col-sm-9">{note.transcript.language}</dd>
-          </>
-        )}
-        <dt className="col-sm-3">Created</dt>
-        <dd className="col-sm-9">{new Date(note.createdAt).toLocaleString()}</dd>
-        <dt className="col-sm-3">Last updated</dt>
-        <dd className="col-sm-9">{new Date(note.updatedAt).toLocaleString()}</dd>
-      </dl>
-
-      {hasTranscript && !processing && (
-        <div className="mb-3">
-          <button className="btn btn-outline-primary btn-sm" onClick={handleGenerate}>
-            {hasNotes ? "Regenerate notes" : "Generate notes"}
+        <form onSubmit={handleSave} className="d-flex gap-2 mb-2">
+          <input
+            className="form-control"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+          <button
+            className="btn btn-primary"
+            disabled={saving || title === note.title}
+          >
+            {saving ? "Saving..." : "Rename"}
           </button>
-        </div>
-      )}
-      {generateError && <div className="alert alert-danger">{generateError}</div>}
+        </form>
+        {saveMessage && <p className="small text-muted">{saveMessage}</p>}
 
-      {hasTranscript && (
-        <div className="card">
-          <div className="card-header">
-            <ul className="nav nav-tabs card-header-tabs">
-              {TABS.map((t) => (
-                <li key={t.id} className="nav-item">
-                  <button
-                    className={`nav-link ${activeTab === t.id ? "active" : ""}`}
-                    onClick={() => setTab(t.id)}
-                  >
-                    {t.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
+        {processing && (
+          <div className="card card-body mt-3">
+            <ProgressStatus status={note.status} progress={note.progress} />
+            <p className="small text-muted mt-2 mb-0">
+              {note.status === "recording"
+                ? "This note is being recorded live. Notes are written when the recording stops."
+                : "You can leave this page; processing continues in the background."}
+            </p>
           </div>
-          <div className="card-body">
-            {activeTab === "notes" &&
-              (hasNotes ? (
-                <NotesView notes={note.notes} />
-              ) : (
-                <p className="text-muted mb-0">
-                  {processing ? "Notes are being written..." : 'No notes yet. Click "Generate notes".'}
-                </p>
-              ))}
-            {activeTab === "mindmap" &&
-              (note.mindmap ? (
-                <Suspense fallback={<div className="spinner-border spinner-border-sm" />}>
-                  <MindmapView markdown={note.mindmap} />
-                </Suspense>
-              ) : (
-                <p className="text-muted mb-0">
-                  {processing ? "The mindmap is being drawn..." : 'No mindmap yet. Click "Generate notes".'}
-                </p>
-              ))}
-            {activeTab === "transcript" && <TranscriptView transcript={note.transcript} />}
+        )}
+
+        {note.status === "failed" && (
+          <div className="alert alert-danger mt-3">
+            Processing failed: {note.error || "unknown error"}
           </div>
-        </div>
-      )}
+        )}
+
+        <dl className="row mt-4">
+          <dt className="col-sm-3">Source</dt>
+          <dd className="col-sm-9">
+            {note.sourceType}
+            {note.sourceType === "youtube" ? (
+              <>
+                {" "}
+                (
+                <a href={note.sourceUrl} target="_blank" rel="noreferrer">
+                  watch on YouTube
+                </a>
+                )
+              </>
+            ) : (
+              note.sourceUrl && (
+                <span className="text-muted"> ({note.sourceUrl})</span>
+              )
+            )}
+          </dd>
+          {note.transcript?.source && (
+            <>
+              <dt className="col-sm-3">Transcript from</dt>
+              <dd className="col-sm-9">
+                {TRANSCRIPT_SOURCES[note.transcript.source] ||
+                  note.transcript.source}
+              </dd>
+            </>
+          )}
+          <dt className="col-sm-3">Status</dt>
+          <dd className="col-sm-9">
+            {STATUS_LABELS[note.status] || note.status}
+          </dd>
+          {note.duration > 0 && (
+            <>
+              <dt className="col-sm-3">Duration</dt>
+              <dd className="col-sm-9">{formatTime(note.duration)}</dd>
+            </>
+          )}
+          {note.transcript?.language && (
+            <>
+              <dt className="col-sm-3">Language</dt>
+              <dd className="col-sm-9">{note.transcript.language}</dd>
+            </>
+          )}
+          <dt className="col-sm-3">Created</dt>
+          <dd className="col-sm-9">
+            {new Date(note.createdAt).toLocaleString()}
+          </dd>
+          <dt className="col-sm-3">Last updated</dt>
+          <dd className="col-sm-9">
+            {new Date(note.updatedAt).toLocaleString()}
+          </dd>
+        </dl>
+
+        {hasTranscript && !processing && (
+          <div className="d-flex flex-wrap gap-2 mb-3">
+            <button
+              className="btn btn-outline-primary btn-sm"
+              onClick={handleGenerate}
+            >
+              {hasNotes ? "Regenerate notes" : "Generate notes"}
+            </button>
+            <button
+              className="btn btn-outline-secondary btn-sm"
+              onClick={downloadMarkdown}
+            >
+              Download Markdown
+            </button>
+            <button
+              className="btn btn-outline-secondary btn-sm"
+              onClick={() => window.print()}
+            >
+              Print / Save as PDF
+            </button>
+          </div>
+        )}
+        {generateError && (
+          <div className="alert alert-danger">{generateError}</div>
+        )}
+
+        {hasTranscript && (
+          <div className="card">
+            <div className="card-header">
+              <ul className="nav nav-tabs card-header-tabs">
+                {TABS.map((t) => (
+                  <li key={t.id} className="nav-item">
+                    <button
+                      className={`nav-link ${activeTab === t.id ? "active" : ""}`}
+                      onClick={() => openTab(t.id)}
+                    >
+                      {t.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="card-body">
+              {activeTab === "notes" &&
+                (editing === "notes" ? (
+                  <EditTextForm
+                    fields={[
+                      {
+                        name: "summary",
+                        label: "Summary",
+                        value: note.notes?.summary,
+                        rows: 3,
+                      },
+                      {
+                        name: "markdown",
+                        label: "Detailed notes (Markdown)",
+                        value: note.notes?.markdown,
+                        rows: 16,
+                        help: "Use ## for headings, - for bullet points, **bold** for emphasis.",
+                      },
+                    ]}
+                    onSave={saveNotes}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : hasNotes ? (
+                  <>
+                    {!processing && (
+                      <div className="text-end mb-2">
+                        <button
+                          className="btn btn-outline-secondary btn-sm"
+                          onClick={() => setEditing("notes")}
+                        >
+                          Edit notes
+                        </button>
+                      </div>
+                    )}
+                    <NotesView notes={note.notes} />
+                  </>
+                ) : (
+                  <p className="text-muted mb-0">
+                    {processing
+                      ? "Notes are being written..."
+                      : 'No notes yet. Click "Generate notes".'}
+                  </p>
+                ))}
+              {activeTab === "mindmap" &&
+                (editing === "mindmap" ? (
+                  <EditTextForm
+                    fields={[
+                      {
+                        name: "mindmap",
+                        label: "Mindmap outline",
+                        value: note.mindmap,
+                        rows: 16,
+                        help: "# central topic, ## main branches, - details (indent with two spaces to nest).",
+                      },
+                    ]}
+                    onSave={saveMindmap}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : note.mindmap ? (
+                  <>
+                    {!processing && (
+                      <div className="text-end mb-2">
+                        <button
+                          className="btn btn-outline-secondary btn-sm"
+                          onClick={() => setEditing("mindmap")}
+                        >
+                          Edit mindmap
+                        </button>
+                      </div>
+                    )}
+                    <Suspense
+                      fallback={
+                        <div className="spinner-border spinner-border-sm" />
+                      }
+                    >
+                      <MindmapView markdown={note.mindmap} title={note.title} />
+                    </Suspense>
+                  </>
+                ) : (
+                  <p className="text-muted mb-0">
+                    {processing
+                      ? "The mindmap is being drawn..."
+                      : 'No mindmap yet. Click "Generate notes".'}
+                  </p>
+                ))}
+              {activeTab === "transcript" && (
+                <TranscriptView transcript={note.transcript} />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <PrintableNote note={note} />
     </div>
   );
 }
