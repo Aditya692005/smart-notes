@@ -1,0 +1,55 @@
+# SmartNotes
+
+Turn lectures and meetings into study notes. Upload audio or video, paste a YouTube link, or record live from your microphone; SmartNotes produces a timestamped transcript, AI-written notes (summary, key points, action items, keywords) and an interactive mindmap.
+
+## Features
+
+- **Inputs:** audio/video upload, YouTube link (captions first, audio fallback), live microphone with real-time transcript
+- **Outputs:** transcript with timestamps, structured notes, mindmap; edit notes and mindmap; export to Markdown, PDF (print) and SVG
+- **Background processing** with live progress, resumes after a server restart
+- **Accounts:** each user sees only their own notes
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| Frontend | React (Vite), React Router, Bootstrap, Socket.IO client, react-markdown, markmap |
+| Backend | Node.js, Express, Mongoose, Socket.IO, multer |
+| Database / queue | MongoDB Atlas (notes with status `queued` are the job queue) |
+| Speech-to-text | Deepgram (files and live streaming) |
+| AI notes | Google Gemini (free tier, with model fallback) |
+| Media tools | FFmpeg, yt-dlp |
+| Auth | JWT + bcrypt |
+
+## How it works
+
+```
+upload / YouTube link / live mic
+        -> note saved as "queued" (MongoDB)
+        -> background worker: FFmpeg -> Deepgram (or YouTube captions) -> Gemini
+        -> progress pushed to the browser over Socket.IO
+```
+
+## Run locally
+
+Requirements: Node.js 22.9+, FFmpeg and yt-dlp on your PATH, a MongoDB Atlas database, Deepgram and Gemini API keys.
+
+```bash
+# backend
+cd backend
+cp .env.example .env    # fill in the values
+npm install
+npm run dev             # http://localhost:5000
+
+# frontend (second terminal)
+cd frontend
+cp .env.example .env
+npm install
+npm run dev             # http://localhost:5173
+```
+
+## Deployment
+
+- **Backend:** Docker image (`backend/Dockerfile`, includes FFmpeg and yt-dlp) on Render. Set the variables from `backend/.env.example` in the dashboard, plus `TRUST_PROXY=1` and `CLIENT_URL` = the frontend URL.
+- **Frontend:** Vercel, root directory `frontend`, with `VITE_API_URL` = the backend URL.
+- **Database:** MongoDB Atlas; allow access from the backend host.
