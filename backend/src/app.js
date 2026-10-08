@@ -9,6 +9,10 @@ import { requireAuth } from "./middleware/auth.middleware.js";
 
 const app = express();
 
+// Behind a hosting proxy (Render etc.), trust its X-Forwarded-For header so the
+// login rate limit sees each visitor's real IP instead of the proxy's
+if (env.trustProxy) app.set("trust proxy", 1);
+
 // Middleware
 app.use(cors({ origin: env.clientUrl }));
 app.use(express.json({ limit: "5mb" }));

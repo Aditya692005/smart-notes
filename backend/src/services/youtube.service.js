@@ -19,10 +19,15 @@ export function parseYoutubeUrl(url) {
 
 async function ytdlp(args, timeoutMs) {
   try {
-    const { stdout } = await run(env.ytdlpPath, ["--no-playlist", "--no-warnings", ...args], {
-      timeout: timeoutMs,
-      maxBuffer: 50 * 1024 * 1024, // video info JSON can be several MB
-    });
+    const { stdout } = await run(
+      env.ytdlpPath,
+      // YouTube needs a JavaScript runtime; reuse the Node.js that runs this server
+      ["--no-playlist", "--no-warnings", "--js-runtimes", `node:${process.execPath}`, ...args],
+      {
+        timeout: timeoutMs,
+        maxBuffer: 50 * 1024 * 1024, // video info JSON can be several MB
+      },
+    );
     return stdout;
   } catch (err) {
     if (err.code === "ENOENT") {
