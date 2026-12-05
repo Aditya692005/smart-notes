@@ -6,9 +6,7 @@
 
 Upload a recording, paste a YouTube link or record live from the microphone. SmartNotes writes a timestamped transcript, structured notes and a mindmap, makes flashcards for spaced repetition, and answers questions across all your recordings with citations that jump to the exact moment.
 
-<!-- LIVE DEMO: uncomment after deploying
-**Live demo: https://YOUR-APP.vercel.app** (click **Try the demo**: a temporary account with sample notes, no sign-up)
--->
+**Live demo: https://smartnotes-seven.vercel.app** (click **Try the demo**: a temporary account with sample notes, no sign-up. The free server sleeps when idle, so the first request can take about a minute.)
 
 <!-- SCREENSHOTS: uncomment once the images are in docs/screenshots/
 | Notes, with the video and a clickable transcript | Ask your notes, with citations |
@@ -26,7 +24,7 @@ Upload a recording, paste a YouTube link or record live from the microphone. Sma
 - **Hour-long recordings.** Map-reduce summarisation splits long transcripts into balanced parts at segment boundaries, writes each part's notes in parallel and combines them; an answer cut off by the model's output limit falls back to parts automatically.
 - **Study tools.** SM-2 spaced repetition with compare-and-set reviews (a double click can't grade a card twice), timestamps that drive an embedded YouTube player, and revocable share links that expose an allowlist of fields.
 - **Abuse protection.** Race-safe daily quotas per user, burst rate limits, validated input, and isolated demo accounts with smaller limits that delete themselves after 24 hours.
-- **Tested.** 329 backend tests run against an in-memory MongoDB replica set, with fakes for Deepgram, Gemini, FFmpeg and yt-dlp and all outside network calls blocked; 65 frontend tests; the key safeguards are mutation-tested; CI runs on every push.
+- **Tested.** 335 backend tests run against an in-memory MongoDB replica set, with fakes for Deepgram, Gemini, FFmpeg and yt-dlp and all outside network calls blocked; 65 frontend tests; the key safeguards are mutation-tested; CI runs on every push.
 
 ## Architecture
 
@@ -221,7 +219,7 @@ npm run dev             # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && npm test     # 329 tests: API, worker pipeline, sockets, search, services
+cd backend && npm test     # 335 tests: API, worker pipeline, sockets, search, services
 cd frontend && npm test    # 65 tests: utilities, and components rendered to HTML (no browser needed)
 ```
 
@@ -244,4 +242,5 @@ The worker saves how long each step of each job took (`note.timings`). The scrip
 - **Database:** MongoDB Atlas. Any replica set works (change streams don't run on a standalone server); the free M0 cluster is enough. Under **Network Access**, allow `0.0.0.0/0` if the backend host has no fixed IP address (Render's free plan doesn't).
 - **Backend:** the Docker image in `backend/Dockerfile` (includes FFmpeg and yt-dlp), e.g. a Render web service with root directory `backend`. Set the variables from `backend/.env.example`, plus `TRUST_PROXY=1` and `CLIENT_URL` = the frontend's URL, and set the health check path to `/api/health`. The API runs the worker in the same process by default. To scale them separately, set `RUN_WORKER=false` on the API and run `npm run worker` (as many as you like) on the same machine or with a shared upload folder, since uploads wait on local disk until processed.
 - **Frontend:** Vercel, root directory `frontend`, with `VITE_API_URL` = the backend's URL. `vercel.json` sends every path to the app, so share links and page reloads work.
+- **YouTube on cloud hosts:** YouTube asks servers in data centres (Render, AWS and others) to sign in, so YouTube links usually fail on a hosted backend; the app then suggests uploading the audio instead. They work when the backend runs on your own computer. On a hosted backend, set `YTDLP_COOKIES_FILE` to a cookies.txt exported from a throwaway YouTube account (on Render: a Secret File, `/etc/secrets/youtube-cookies.txt`). The app gives yt-dlp a private, writable copy. The cookies expire every few weeks; the log says when to export new ones. Never use your main Google account for this.
 - **Demo accounts** are on by default; set `DEMO_ENABLED=false` to turn them off, or change their limits with the `DEMO_*` variables.

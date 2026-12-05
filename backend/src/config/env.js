@@ -42,6 +42,9 @@ export const env = {
 
   // YouTube
   ytdlpPath: process.env.YTDLP_PATH || 'yt-dlp',
+  // Optional: path to a cookies.txt of a signed-in (throwaway) YouTube account, for
+  // hosts whose addresses YouTube blocks; see the README's Deployment section
+  ytdlpCookiesFile: process.env.YTDLP_COOKIES_FILE,
   maxYoutubeMinutes: Number(process.env.MAX_YOUTUBE_MINUTES) || 180,
 
   // Live microphone recording

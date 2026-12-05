@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { parseJson3, parseYoutubeUrl, pickCaptionTrack } from "../../src/services/youtube.service.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { env } from "../../src/config/env.js";
+import {
+  parseJson3,
+  parseYoutubeUrl,
+  pickCaptionTrack,
+  ytdlpError,
+  YOUTUBE_BLOCKED_MESSAGE,
+  cookieArgs,
+} from "../../src/services/youtube.service.js";
 
 const WATCH = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 
@@ -95,5 +106,63 @@ describe("parseJson3", () => {
 
   it("handles a file without events", () => {
     expect(parseJson3({})).toEqual([]);
+  });
+});
+
+describe("ytdlpError", () => {
+  const failed = (stderr, extra = {}) => ({ message: "Command failed", stderr, ...extra });
+
+  it("reports yt-dlp's reason; a video problem isn't worth retrying", () => {
+    const err = ytdlpError(failed("WARNING: x\nERROR: [youtube] abc123: Private video. Sign in if you've been granted access\n"));
+    expect(err.statusCode).toBe(422);
+    expect(err.message).toBe("YouTube: Private video. Sign in if you've been granted access");
+    expect(err.retryable).toBe(false);
+  });
+
+  it("retries connection problems and runs that took too long", () => {
+    expect(ytdlpError(failed("ERROR: HTTP Error 503: Service Unavailable")).retryable).toBe(true);
+    expect(ytdlpError(failed("", { killed: true })).retryable).toBe(true);
+  });
+
+  it("explains what to do when YouTube blocks the server", () => {
+    const err = ytdlpError(
+      failed(
+        "ERROR: [youtube] abc123: Sign in to confirm you’re not a bot. This helps protect our community. " +
+          "Use --cookies-from-browser or --cookies for the authentication.",
+      ),
+    );
+    expect(err.message).toBe(YOUTUBE_BLOCKED_MESSAGE);
+    expect(err.retryable).toBe(false);
+  });
+});
+
+describe("YouTube cookies (YTDLP_COOKIES_FILE)", () => {
+  afterEach(() => {
+    env.ytdlpCookiesFile = undefined;
+  });
+
+  it("are not used unless set", async () => {
+    expect(await cookieArgs()).toEqual([]);
+  });
+
+  it("are given to yt-dlp as a private copy, since yt-dlp writes back to the file", async () => {
+    const source = path.join(os.tmpdir(), `test-cookies-${Date.now()}.txt`);
+    await fs.writeFile(source, "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\n");
+    env.ytdlpCookiesFile = source;
+
+    const args = await cookieArgs();
+    expect(args[0]).toBe("--cookies");
+    expect(args[1]).not.toBe(source);
+    expect(await fs.readFile(args[1], "utf8")).toBe(await fs.readFile(source, "utf8"));
+    expect(await cookieArgs()).toEqual(args); // copied once, then reused
+  });
+
+  it("fail with a clear message when the file is missing", async () => {
+    env.ytdlpCookiesFile = path.join(os.tmpdir(), "no-such-cookies-file.txt");
+    await expect(cookieArgs()).rejects.toMatchObject({
+      statusCode: 500,
+      retryable: false,
+      message: expect.stringContaining("YTDLP_COOKIES_FILE"),
+    });
   });
 });

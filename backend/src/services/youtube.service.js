@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
+import { logger } from "../utils/logger.js";
 
 const run = promisify(execFile);
 
@@ -20,12 +23,36 @@ export function parseYoutubeUrl(url) {
 // yt-dlp failures that are about the connection, not the video: worth retrying later
 const TEMPORARY_FAILURE = /HTTP Error (429|5\d\d)|timed? ?out|temporar|connection|network|urlopen error/i;
 
+// Optional (YTDLP_COOKIES_FILE): cookies of a signed-in YouTube account, in the
+// cookies.txt format, so YouTube serves a server it would otherwise block (cloud hosts).
+// yt-dlp writes refreshed cookies back to the file, and the original may be read-only
+// (e.g. a secret file on Render), so yt-dlp gets a private copy made on first use.
+let cookies = null; // { source, copy }
+
+export async function cookieArgs() {
+  if (!env.ytdlpCookiesFile) return [];
+  if (cookies?.source !== env.ytdlpCookiesFile) {
+    const copy = path.join(os.tmpdir(), `smartnotes-youtube-cookies-${process.pid}.txt`);
+    try {
+      await fs.copyFile(env.ytdlpCookiesFile, copy);
+      await fs.chmod(copy, 0o600); // only this server's user can read it
+    } catch (err) {
+      throw new ApiError(500, `The YouTube cookies file (YTDLP_COOKIES_FILE) can't be read: ${err.code || err.message}`, {
+        retryable: false,
+      });
+    }
+    cookies = { source: env.ytdlpCookiesFile, copy };
+  }
+  return ["--cookies", cookies.copy];
+}
+
 async function ytdlp(args, timeoutMs, signal) {
+  const cookieOptions = await cookieArgs();
   try {
     const { stdout } = await run(
       env.ytdlpPath,
       // YouTube needs a JavaScript runtime; reuse the Node.js that runs this server
-      ["--no-playlist", "--no-warnings", "--js-runtimes", `node:${process.execPath}`, ...args],
+      ["--no-playlist", "--no-warnings", "--js-runtimes", `node:${process.execPath}`, ...cookieOptions, ...args],
       {
         timeout: timeoutMs,
         maxBuffer: 50 * 1024 * 1024, // video info JSON can be several MB
@@ -38,14 +65,31 @@ async function ytdlp(args, timeoutMs, signal) {
     if (err.code === "ENOENT") {
       throw new ApiError(500, "yt-dlp is not installed or not on PATH");
     }
-    // yt-dlp's reason is on the last "ERROR:" line, e.g. "Video unavailable" / "Private video"
-    const reason =
-      err.stderr?.split("\n").reverse().find((line) => line.startsWith("ERROR:"))?.replace(/^ERROR:\s*(\[[^\]]+\]\s*\w+:\s*)?/, "") ||
-      err.message;
-    throw new ApiError(422, `YouTube: ${reason.trim()}`, {
-      retryable: Boolean(err.killed) || TEMPORARY_FAILURE.test(reason), // killed = took too long
-    });
+    const error = ytdlpError(err);
+    if (error.message === YOUTUBE_BLOCKED_MESSAGE && cookieOptions.length) {
+      logger.warn("YouTube refused the cookies in YTDLP_COOKIES_FILE; export fresh ones");
+    }
+    throw error;
   }
+}
+
+// YouTube asks servers in data centres (e.g. Render, AWS) to sign in, so from there
+// most videos can't be fetched at all. Nothing to retry; tell the user what works instead.
+const BLOCKED = /sign in to confirm|not a bot/i;
+export const YOUTUBE_BLOCKED_MESSAGE =
+  "YouTube is blocking this server (it often blocks cloud hosting). Download the video's " +
+  "audio and upload it instead, or run SmartNotes on your own computer.";
+
+// A failed yt-dlp run -> an ApiError with the reason, and whether trying later could help
+export function ytdlpError(err) {
+  // yt-dlp's reason is on the last "ERROR:" line, e.g. "Video unavailable" / "Private video"
+  const reason =
+    err.stderr?.split("\n").reverse().find((line) => line.startsWith("ERROR:"))?.replace(/^ERROR:\s*(\[[^\]]+\]\s*\w+:\s*)?/, "") ||
+    err.message;
+  if (BLOCKED.test(reason)) return new ApiError(422, YOUTUBE_BLOCKED_MESSAGE, { retryable: false });
+  return new ApiError(422, `YouTube: ${reason.trim()}`, {
+    retryable: Boolean(err.killed) || TEMPORARY_FAILURE.test(reason), // killed = took too long
+  });
 }
 
 // Title, duration, language and which caption tracks exist
