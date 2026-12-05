@@ -1,6 +1,6 @@
 # SmartNotes
 
-[![CI](https://github.com/Aditya692005/SmartNotes/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditya692005/SmartNotes/actions/workflows/ci.yml)
+[![CI](https://github.com/Aditya692005/smart-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditya692005/smart-notes/actions/workflows/ci.yml)
 
 Turn lectures and meetings into study notes. Upload audio or video, paste a YouTube link, or record live from your microphone; SmartNotes produces a timestamped transcript, AI-written notes (summary, key points, action items, keywords) and an interactive mindmap.
 
