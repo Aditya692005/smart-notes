@@ -1,0 +1,168 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import request from "supertest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import app from "../../src/app.js";
+import { env } from "../../src/config/env.js";
+import { Note } from "../../src/models/Note.js";
+import { wakeWorker } from "../../src/jobs/worker.js";
+import { useTestDb } from "../helpers/db.js";
+import { createNote, createUser } from "../helpers/factories.js";
+
+vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
+
+useTestDb();
+
+// Two users in every test, to check that neither can touch the other's notes
+let alice;
+let bob;
+beforeEach(async () => {
+  vi.clearAllMocks();
+  alice = await createUser();
+  bob = await createUser();
+});
+
+describe("auth on /api/notes", () => {
+  it("rejects requests without a login", async () => {
+    const res = await request(app).get("/api/notes");
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("GET /api/notes", () => {
+  it("lists only my notes, newest first, without the heavy fields", async () => {
+    await createNote(alice.user, { title: "Older", createdAt: new Date("2026-01-01") });
+    await createNote(alice.user, { title: "Newer", createdAt: new Date("2026-02-01") });
+    await createNote(bob.user, { title: "Bob's" });
+
+    const res = await request(app).get("/api/notes").set("Authorization", alice.auth);
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((note) => note.title)).toEqual(["Newer", "Older"]);
+    expect(res.body[0].transcript).toBeUndefined();
+    expect(res.body[0].notes).toBeUndefined();
+  });
+});
+
+describe("GET /api/notes/:id", () => {
+  it("returns my note in full", async () => {
+    const note = await createNote(alice.user);
+    const res = await request(app).get(`/api/notes/${note._id}`).set("Authorization", alice.auth);
+    expect(res.status).toBe(200);
+    expect(res.body.transcript.text).toMatch(/joins/);
+    expect(res.body.filePath).toBeUndefined();
+  });
+
+  it("answers 404 for someone else's note, the same as a missing one", async () => {
+    const note = await createNote(bob.user);
+    const res = await request(app).get(`/api/notes/${note._id}`).set("Authorization", alice.auth);
+    expect(res.status).toBe(404);
+  });
+
+  it("answers 400 for an invalid id", async () => {
+    const res = await request(app).get("/api/notes/not-an-id").set("Authorization", alice.auth);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe("Invalid id");
+  });
+});
+
+describe("PATCH /api/notes/:id", () => {
+  it("renames a note without touching its other fields", async () => {
+    const note = await createNote(alice.user);
+    const res = await request(app)
+      .patch(`/api/notes/${note._id}`)
+      .set("Authorization", alice.auth)
+      .send({ title: "  Joins, part 1  " });
+
+    expect(res.status).toBe(200);
+    expect(res.body.title).toBe("Joins, part 1");
+    expect(res.body.notes.summary).toBe("An intro to joins.");
+    expect(res.body.mindmap).toBe("# Joins\n## Inner join");
+  });
+
+  it("rejects an empty title", async () => {
+    const note = await createNote(alice.user);
+    const res = await request(app)
+      .patch(`/api/notes/${note._id}`)
+      .set("Authorization", alice.auth)
+      .send({ title: "   " });
+    expect(res.status).toBe(400);
+  });
+
+  it("can't edit someone else's note", async () => {
+    const note = await createNote(bob.user);
+    const res = await request(app)
+      .patch(`/api/notes/${note._id}`)
+      .set("Authorization", alice.auth)
+      .send({ title: "Hacked" });
+
+    expect(res.status).toBe(404);
+    expect((await Note.findById(note._id)).title).toBe("Lecture 1");
+  });
+});
+
+describe("DELETE /api/notes/:id", () => {
+  it("deletes my note", async () => {
+    const note = await createNote(alice.user);
+    const res = await request(app).delete(`/api/notes/${note._id}`).set("Authorization", alice.auth);
+    expect(res.status).toBe(204);
+    expect(await Note.exists({ _id: note._id })).toBeNull();
+  });
+
+  it("can't delete someone else's note", async () => {
+    const note = await createNote(bob.user);
+    const res = await request(app).delete(`/api/notes/${note._id}`).set("Authorization", alice.auth);
+    expect(res.status).toBe(404);
+    expect(await Note.exists({ _id: note._id })).not.toBeNull();
+  });
+
+  it("removes the uploaded file of a note still waiting in the queue", async () => {
+    await fs.mkdir(env.uploadDir, { recursive: true });
+    const filePath = path.join(env.uploadDir, `delete-test-${Date.now()}.mp3`);
+    await fs.writeFile(filePath, "fake audio");
+    const note = await createNote(alice.user, { status: "queued", transcript: undefined, filePath });
+
+    const res = await request(app).delete(`/api/notes/${note._id}`).set("Authorization", alice.auth);
+
+    expect(res.status).toBe(204);
+    await expect(fs.access(filePath)).rejects.toThrow();
+  });
+});
+
+describe("POST /api/notes/:id/generate", () => {
+  it("queues a finished note to regenerate its notes", async () => {
+    const note = await createNote(alice.user);
+    const res = await request(app)
+      .post(`/api/notes/${note._id}/generate`)
+      .set("Authorization", alice.auth);
+
+    expect(res.status).toBe(202);
+    expect(res.body.status).toBe("queued");
+    expect(wakeWorker).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a note without a transcript", async () => {
+    const note = await createNote(alice.user, { transcript: undefined, status: "failed" });
+    const res = await request(app)
+      .post(`/api/notes/${note._id}/generate`)
+      .set("Authorization", alice.auth);
+    expect(res.status).toBe(400);
+    expect(wakeWorker).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note that is still being processed", async () => {
+    const note = await createNote(alice.user, { status: "summarizing" });
+    const res = await request(app)
+      .post(`/api/notes/${note._id}/generate`)
+      .set("Authorization", alice.auth);
+    expect(res.status).toBe(409);
+  });
+
+  it("can't regenerate someone else's note", async () => {
+    const note = await createNote(bob.user);
+    const res = await request(app)
+      .post(`/api/notes/${note._id}/generate`)
+      .set("Authorization", alice.auth);
+    expect(res.status).toBe(404);
+  });
+});

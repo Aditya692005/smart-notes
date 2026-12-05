@@ -113,7 +113,7 @@ export async function downloadAudio(url, outputBase) {
 
 // YouTube's json3 captions are many tiny timed pieces; group them into
 // readable ~15-second segments like the speech-to-text output.
-function parseJson3(data) {
+export function parseJson3(data) {
   const pieces = (data.events || [])
     .filter((event) => event.segs)
     .map((event) => ({

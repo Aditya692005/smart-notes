@@ -18,8 +18,8 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
 
-  // Uploads: temporary media files live in backend/uploads/
-  uploadDir: fileURLToPath(new URL('../../uploads', import.meta.url)),
+  // Uploads: temporary media files live in backend/uploads/ (UPLOAD_DIR overrides, e.g. in tests)
+  uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../../uploads', import.meta.url)),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB) || 100,
 
   // YouTube

@@ -1,5 +1,7 @@
 # SmartNotes
 
+[![CI](https://github.com/Aditya692005/SmartNotes/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditya692005/SmartNotes/actions/workflows/ci.yml)
+
 Turn lectures and meetings into study notes. Upload audio or video, paste a YouTube link, or record live from your microphone; SmartNotes produces a timestamped transcript, AI-written notes (summary, key points, action items, keywords) and an interactive mindmap.
 
 ## Features
@@ -47,6 +49,15 @@ cp .env.example .env
 npm install
 npm run dev             # http://localhost:5173
 ```
+
+## Tests
+
+```bash
+cd backend && npm test     # API, worker pipeline and service tests
+cd frontend && npm test    # utility tests
+```
+
+Backend tests use an in-memory MongoDB (mongodb-memory-server), so they need no `.env`, no Atlas and no API keys; Deepgram, Gemini, FFmpeg and yt-dlp are replaced with fakes. The first run downloads a MongoDB binary (~100 MB). GitHub Actions runs both suites, plus the frontend lint and build, on every push and pull request.
 
 ## Deployment
 
