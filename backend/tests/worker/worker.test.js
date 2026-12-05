@@ -58,7 +58,7 @@ beforeEach(async () => {
     return output;
   });
   transcribe.mockResolvedValue(TRANSCRIPT);
-  generateStudyNotes.mockResolvedValue(STUDY_NOTES);
+  generateStudyNotes.mockResolvedValue({ notes: STUDY_NOTES, parts: 1 });
 
   alice = await createUser();
 });
@@ -141,7 +141,11 @@ describe("uploaded files", () => {
 
     expect(toSpeechAudio).toHaveBeenCalledWith(filePath);
     expect(transcribe).toHaveBeenCalledWith(`${filePath}.speech.mp3`);
-    expect(generateStudyNotes).toHaveBeenCalledWith({ title: "Lecture", transcript: TRANSCRIPT.text });
+    expect(generateStudyNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Lecture", transcript: TRANSCRIPT.text }),
+    );
+    // The timed segments go along, so notes for long recordings can show times
+    expect(generateStudyNotes.mock.calls[0][0].segments[0]).toMatchObject({ start: 0, end: 12.5 });
 
     // How long each step took is saved for later analysis
     const { timings } = await vi.waitFor(async () => {
@@ -151,6 +155,7 @@ describe("uploaded files", () => {
     });
     expect(timings.transcriptMs).toBeGreaterThanOrEqual(0);
     expect(timings.notesMs).toBeGreaterThanOrEqual(0);
+    expect(timings.notesParts).toBe(1);
     expect(timings.totalMs).toBeGreaterThanOrEqual(timings.transcriptMs + timings.notesMs);
     await removed(filePath);
     await removed(`${filePath}.speech.mp3`);
@@ -182,6 +187,37 @@ describe("uploaded files", () => {
     expect(toSpeechAudio).not.toHaveBeenCalled();
   });
 
+  it("written in parts show progress for each part while the notes are written", async () => {
+    // A long recording: the notes step reports 2 parts + the combining step
+    generateStudyNotes.mockImplementation(async ({ onProgress }) => {
+      onProgress({ done: 0, total: 3 });
+      onProgress({ done: 1, total: 3 });
+      onProgress({ done: 2, total: 3 });
+      return { notes: STUDY_NOTES, parts: 2 };
+    });
+    const { note: queued } = await queueUpload();
+    const updates = [];
+    const listener = ({ note }) => String(note._id) === String(queued._id) && updates.push(note);
+    noteEvents.on("update", listener);
+
+    wakeWorker();
+    const note = await finished(queued._id);
+    noteEvents.off("update", listener);
+
+    expect(note.status).toBe("done");
+    const writing = updates.filter((u) => u.status === "summarizing").map((u) => u.progress);
+    expect(writing).toEqual([70, 70, 79, 89]); // start, then after each finished step
+    const progress = updates.map((u) => u.progress);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+
+    const saved = await vi.waitFor(async () => {
+      const found = await Note.findById(queued._id);
+      expect(found.timings?.notesParts).toBe(2);
+      return found;
+    });
+    expect(saved.timings.notesMs).toBeGreaterThanOrEqual(0);
+  });
+
   it("with no speech finish without calling the AI", async () => {
     transcribe.mockResolvedValue({ ...TRANSCRIPT, text: "", segments: [] });
     const { note: queued } = await queueUpload();
@@ -209,7 +245,9 @@ describe("notes that already have a transcript", () => {
 
     expect(note.status).toBe("done");
     expect(transcribe).not.toHaveBeenCalled();
-    expect(generateStudyNotes).toHaveBeenCalledWith({ title: "Old lecture", transcript: "Earlier transcript" });
+    expect(generateStudyNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Old lecture", transcript: "Earlier transcript" }),
+    );
   });
 
   it("fail when a live recording captured no speech", async () => {

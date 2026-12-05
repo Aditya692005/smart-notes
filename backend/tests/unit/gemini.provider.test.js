@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { generateWithGemini } from "../../src/services/llm/gemini.provider.js";
+import { generateJsonWithGemini } from "../../src/services/llm/gemini.provider.js";
+import { OutputTooLongError } from "../../src/services/llm/errors.js";
+import { PartNotesSchema, StudyNotesSchema } from "../../src/services/llm/studyNotes.js";
 
 // Fake Gemini SDK: tests decide what each generateContent call returns
 const { generateContent, GeminiError } = vi.hoisted(() => ({
@@ -33,25 +35,40 @@ const ok = (body = NOTES) => ({
   candidates: [{ finishReason: "STOP" }],
 });
 
-const input = { title: "DBMS", transcript: "Today: joins." };
+const input = { system: "You write notes.", prompt: "Today: joins.", schema: StudyNotesSchema };
 const modelsTried = () => generateContent.mock.calls.map(([request]) => request.model);
 
 beforeEach(() => {
   generateContent.mockReset();
 });
 
-describe("generateWithGemini", () => {
+describe("generateJsonWithGemini", () => {
   it("returns validated notes and asks for JSON in our schema", async () => {
     generateContent.mockResolvedValue(ok());
 
-    await expect(generateWithGemini(input)).resolves.toEqual(NOTES);
+    await expect(generateJsonWithGemini(input)).resolves.toEqual(NOTES);
 
     const [request] = generateContent.mock.calls[0];
-    expect(request.contents).toContain("Today: joins.");
+    expect(request.contents).toBe("Today: joins.");
+    expect(request.config.systemInstruction).toBe("You write notes.");
     expect(request.config.responseMimeType).toBe("application/json");
     expect(request.config.responseJsonSchema.required).toEqual(
       expect.arrayContaining(["summary", "markdown", "mindmap"]),
     );
+    expect(request.config.responseJsonSchema.$schema).toBeUndefined();
+  });
+
+  it("sends whichever schema it is given, and its output limit", async () => {
+    const part = { title: "Joins", summary: "s", markdown: "### Joins", keyPoints: [], actionItems: [], keywords: [] };
+    generateContent.mockResolvedValue(ok(part));
+
+    const answer = await generateJsonWithGemini({ ...input, schema: PartNotesSchema, maxOutputTokens: 8192 });
+
+    expect(answer).toEqual(part);
+    const [request] = generateContent.mock.calls[0];
+    expect(request.config.responseJsonSchema.required).toContain("title");
+    expect(request.config.responseJsonSchema.required).not.toContain("mindmap");
+    expect(request.config.maxOutputTokens).toBe(8192);
   });
 
   it("moves to the next model when one is out of quota or overloaded", async () => {
@@ -60,13 +77,13 @@ describe("generateWithGemini", () => {
       .mockRejectedValueOnce(new GeminiError(503))
       .mockResolvedValueOnce(ok());
 
-    await expect(generateWithGemini(input)).resolves.toEqual(NOTES);
+    await expect(generateJsonWithGemini(input)).resolves.toEqual(NOTES);
     expect(new Set(modelsTried()).size).toBe(3); // three different models, in order
   });
 
   it("explains when every model is out of quota", async () => {
     generateContent.mockRejectedValue(new GeminiError(429));
-    await expect(generateWithGemini(input)).rejects.toMatchObject({
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({
       statusCode: 503,
       message: expect.stringMatching(/quota/),
     });
@@ -74,7 +91,7 @@ describe("generateWithGemini", () => {
 
   it("explains when every model is overloaded", async () => {
     generateContent.mockRejectedValue(new GeminiError(503));
-    await expect(generateWithGemini(input)).rejects.toMatchObject({
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({
       statusCode: 503,
       message: expect.stringMatching(/overloaded/),
     });
@@ -82,7 +99,7 @@ describe("generateWithGemini", () => {
 
   it("doesn't try other models when the API key is rejected", async () => {
     generateContent.mockRejectedValue(new GeminiError(403, "API key not valid"));
-    await expect(generateWithGemini(input)).rejects.toMatchObject({
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({
       statusCode: 502,
       message: expect.stringMatching(/GEMINI_API_KEY/),
     });
@@ -91,7 +108,7 @@ describe("generateWithGemini", () => {
 
   it("rejects an answer that doesn't match the schema", async () => {
     generateContent.mockResolvedValue(ok({ summary: "only a summary" }));
-    await expect(generateWithGemini(input)).rejects.toMatchObject({
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({
       statusCode: 502,
       message: expect.stringMatching(/unexpected format/),
     });
@@ -100,19 +117,19 @@ describe("generateWithGemini", () => {
 
   it("rejects an answer that isn't JSON at all", async () => {
     generateContent.mockResolvedValue({ text: "Sure! Here are your notes:", candidates: [{ finishReason: "STOP" }] });
-    await expect(generateWithGemini(input)).rejects.toMatchObject({ statusCode: 502 });
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({ statusCode: 502 });
   });
 
-  it("reports notes cut off by the output limit", async () => {
+  it("reports notes cut off by the output limit (so they can be written in parts)", async () => {
     generateContent.mockResolvedValue({ text: '{"summary": "...', candidates: [{ finishReason: "MAX_TOKENS" }] });
-    await expect(generateWithGemini(input)).rejects.toMatchObject({
-      statusCode: 502,
-      message: expect.stringMatching(/too long/),
-    });
+    const error = await generateJsonWithGemini(input).catch((err) => err);
+    expect(error).toBeInstanceOf(OutputTooLongError);
+    expect(error).toMatchObject({ statusCode: 502, message: expect.stringMatching(/too long/) });
+    expect(generateContent).toHaveBeenCalledOnce(); // another model wouldn't help
   });
 
   it("reports a blocked prompt", async () => {
     generateContent.mockResolvedValue({ promptFeedback: { blockReason: "SAFETY" } });
-    await expect(generateWithGemini(input)).rejects.toMatchObject({ statusCode: 422 });
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({ statusCode: 422 });
   });
 });

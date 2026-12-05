@@ -107,8 +107,9 @@ async function processNote(note) {
     // Text -> study notes + mindmap (skipped if no speech was found)
     if (note.transcript.text) {
       const stepStart = Date.now();
-      await addNotesToNote(note);
+      const { parts } = await addNotesToNote(note, log);
       timings.notesMs = Date.now() - stepStart;
+      timings.notesParts = parts;
     } else {
       await setStage(note, "done", 100);
     }

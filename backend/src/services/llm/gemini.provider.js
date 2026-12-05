@@ -2,7 +2,7 @@ import { GoogleGenAI, ApiError as GeminiApiError } from "@google/genai";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { StudyNotesSchema, SYSTEM_PROMPT, buildUserMessage } from "./studyNotes.js";
+import { OutputTooLongError } from "./errors.js";
 import { logger } from "../../utils/logger.js";
 
 // Free-tier models, best first. If one is overloaded or out of quota, try the next.
@@ -10,9 +10,16 @@ import { logger } from "../../utils/logger.js";
 const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
 const TRY_NEXT_MODEL_ON = [404, 429, 500, 503, 504];
 
-// Gemini accepts plain JSON Schema, minus the "$schema" header
-const responseJsonSchema = z.toJSONSchema(StudyNotesSchema);
-delete responseJsonSchema.$schema;
+// Gemini accepts plain JSON Schema, minus the "$schema" header. Built once per Zod schema.
+const jsonSchemas = new WeakMap();
+function toResponseSchema(schema) {
+  if (!jsonSchemas.has(schema)) {
+    const jsonSchema = z.toJSONSchema(schema);
+    delete jsonSchema.$schema;
+    jsonSchemas.set(schema, jsonSchema);
+  }
+  return jsonSchemas.get(schema);
+}
 
 let client;
 function getClient() {
@@ -29,13 +36,15 @@ function getClient() {
   return client;
 }
 
-export async function generateWithGemini({ title, transcript }) {
+// Ask Gemini for JSON in the shape of `schema` (a Zod schema) and return the checked answer.
+// request: { system, prompt, schema, maxOutputTokens? }  (the limit includes the model's thinking)
+export async function generateJsonWithGemini(request) {
   const models = [...new Set([env.llmModel, ...DEFAULT_MODELS].filter(Boolean))];
   let lastError;
 
   for (const model of models) {
     try {
-      return await generateWithModel(model, { title, transcript });
+      return await generateWithModel(model, request);
     } catch (err) {
       lastError = err;
       if (err instanceof GeminiApiError && TRY_NEXT_MODEL_ON.includes(err.status)) {
@@ -48,15 +57,15 @@ export async function generateWithGemini({ title, transcript }) {
   throw toApiError(lastError);
 }
 
-async function generateWithModel(model, { title, transcript }) {
+async function generateWithModel(model, { system, prompt, schema, maxOutputTokens = 16384 }) {
   const response = await getClient().models.generateContent({
     model,
-    contents: buildUserMessage({ title, transcript }),
+    contents: prompt,
     config: {
-      systemInstruction: SYSTEM_PROMPT,
+      systemInstruction: system,
       responseMimeType: "application/json",
-      responseJsonSchema,
-      maxOutputTokens: 16384,
+      responseJsonSchema: toResponseSchema(schema),
+      maxOutputTokens,
     },
   });
 
@@ -65,15 +74,15 @@ async function generateWithModel(model, { title, transcript }) {
   }
   const finishReason = response.candidates?.[0]?.finishReason;
   if (finishReason === "MAX_TOKENS") {
-    throw new ApiError(502, "The notes were too long to finish; try a shorter recording");
+    throw new OutputTooLongError();
   }
   if (finishReason && finishReason !== "STOP") {
     throw new ApiError(422, `The AI stopped early (${finishReason})`);
   }
 
-  // Check the answer really matches our shape before saving it
+  // Check the answer really matches the shape we asked for before using it
   try {
-    return StudyNotesSchema.parse(JSON.parse(response.text ?? ""));
+    return schema.parse(JSON.parse(response.text ?? ""));
   } catch {
     throw new ApiError(502, "The AI returned notes in an unexpected format");
   }

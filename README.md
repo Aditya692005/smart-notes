@@ -9,6 +9,7 @@ Turn lectures and meetings into study notes. Upload audio or video, paste a YouT
 - **Inputs:** audio/video upload, YouTube link (captions first, audio fallback), live microphone with real-time transcript
 - **Outputs:** transcript with timestamps, structured notes, mindmap; edit notes and mindmap; export to Markdown, PDF (print) and SVG
 - **Background processing** with live progress, resumes after a server restart
+- **Long recordings (map-reduce):** transcripts over about an hour are split into balanced parts at segment boundaries; each part's notes are written in parallel (two at a time, at most 12 parts), then combined into one overview, key points and mindmap. The detailed notes keep each part's time range, e.g. `## Normalisation (25:10 - 49:58)`. If a single-call answer hits the model's output limit, the notes are rewritten in parts automatically.
 - **Accounts:** each user sees only their own notes
 - **Search and paging:** title search and source filter on the server, cursor-based "Load more"
 - **Abuse protection:** per-user daily job limit (TTL-indexed usage log, race-safe), burst rate limits, one live recording per user, capped socket message size, validated edits
@@ -34,6 +35,18 @@ upload / YouTube link / live mic
         -> background worker: FFmpeg -> Deepgram (or YouTube captions) -> Gemini
         -> progress pushed to the browser over Socket.IO
 ```
+
+Notes for long transcripts are written with map-reduce:
+
+```
+transcript (timed segments)
+   -> split into N balanced parts (about 25 minutes each)
+   -> map:    notes for each part   (Gemini, 2 parts at a time)
+   -> reduce: summary, key points, action items, keywords, mindmap from the parts' summaries
+   -> notes = overview + each part's notes in order, headed with its time range
+```
+
+The AI provider only answers "JSON matching this schema" (validated with Zod), so the splitting and combining work with any provider.
 
 ## Run locally
 

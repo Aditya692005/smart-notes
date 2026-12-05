@@ -64,6 +64,7 @@ const noteSchema = new mongoose.Schema(
     timings: {
       transcriptMs: Number,
       notesMs: Number,
+      notesParts: Number, // AI notes written in this many parts (1 = one call; more for long recordings)
       totalMs: Number,
     },
   },
