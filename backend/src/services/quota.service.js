@@ -4,25 +4,43 @@ import { ApiError } from "../utils/ApiError.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Separate daily allowances: recordings (speech-to-text + notes) and questions
+const QUOTAS = {
+  job: { actions: ["upload", "youtube", "live", "regenerate"], limit: () => env.dailyJobLimit, unit: "recordings" },
+  ask: { actions: ["ask"], limit: () => env.dailyAskLimit, unit: "questions" },
+};
+
 // Records one job for the user, or throws a 429 if they've used up today's limit.
+// action: "upload" | "youtube" | "live" | "regenerate"
+export function useDailyJob(userId, action) {
+  return useDaily(QUOTAS.job, userId, action);
+}
+
+// Records one question to "Ask your notes", or throws a 429 past today's limit
+export function useDailyQuestion(userId) {
+  return useDaily(QUOTAS.ask, userId, "ask");
+}
+
 // Call it after the request has been validated, so rejected requests cost nothing.
 //
 // Record first, then count: two requests arriving at the same moment both see each
 // other, so at worst both are refused, but the limit is never exceeded. (Count first,
 // then record would let both through.)
-export async function useDailyJob(userId, action) {
+async function useDaily(quota, userId, action) {
   const event = await Usage.create({ user: userId, action });
   const since = new Date(Date.now() - DAY_MS);
-  const used = await Usage.countDocuments({ user: userId, createdAt: { $gt: since } });
-  if (used <= env.dailyJobLimit) return;
+  const inQuota = { user: userId, action: { $in: quota.actions }, createdAt: { $gt: since } };
+  const used = await Usage.countDocuments(inQuota);
+  const limit = quota.limit();
+  if (used <= limit) return;
 
   await Usage.deleteOne({ _id: event._id });
-  // The oldest job of the last 24 hours is the next one to expire
-  const oldest = await Usage.findOne({ user: userId, createdAt: { $gt: since } }).sort({ createdAt: 1 });
+  // The oldest use of the last 24 hours is the next one to expire
+  const oldest = await Usage.findOne(inQuota).sort({ createdAt: 1 });
   const waitMs = oldest ? oldest.createdAt.getTime() + DAY_MS - Date.now() : DAY_MS;
   throw new ApiError(
     429,
-    `Daily limit reached (${env.dailyJobLimit} recordings per 24 hours). Try again in ${formatWait(waitMs)}.`,
+    `Daily limit reached (${limit} ${quota.unit} per 24 hours). Try again in ${formatWait(waitMs)}.`,
   );
 }
 

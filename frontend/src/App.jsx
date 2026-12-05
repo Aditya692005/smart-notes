@@ -2,6 +2,7 @@ import { Routes, Route, Link } from "react-router-dom";
 import Dashboard from "./pages/Dashboard.jsx";
 import NotePage from "./pages/NotePage.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
+import AskPage from "./pages/AskPage.jsx";
 import RequireAuth from "./auth/RequireAuth.jsx";
 import { useAuth } from "./auth/authContext.js";
 
@@ -18,6 +19,9 @@ function App() {
         </h1>
         {user && (
           <div className="d-flex align-items-center gap-2">
+            <Link to="/ask" className="btn btn-outline-primary btn-sm">
+              Ask your notes
+            </Link>
             <span className="text-muted small">{user.name}</span>
             <button className="btn btn-outline-secondary btn-sm" onClick={logout}>
               Log out
@@ -30,6 +34,7 @@ function App() {
         <Route path="/register" element={<AuthPage mode="register" />} />
         <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/notes/:id" element={<RequireAuth><NotePage /></RequireAuth>} />
+        <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
         <Route path="*" element={<p className="text-muted">Page not found.</p>} />
       </Routes>
     </div>

@@ -13,6 +13,8 @@ Turn lectures and meetings into study notes. Upload audio or video, paste a YouT
 - **Graceful shutdown:** on deploy, running jobs get time to finish and are otherwise handed back to the queue; live recordings are stopped and saved; the health check reports 503 while draining
 - **Long recordings (map-reduce):** transcripts over about an hour are split into balanced parts at segment boundaries; each part's notes are written in parallel (two at a time, at most 12 parts), then combined into one overview, key points and mindmap. The detailed notes keep each part's time range, e.g. `## Normalisation (25:10 - 49:58)`. If a single-call answer hits the model's output limit, the notes are rewritten in parts automatically.
 - **Accounts:** each user sees only their own notes
+- **Ask your notes (RAG):** ask a question across all your recordings (or one) and get an answer written only from them, with numbered citations that link to the recording and, for YouTube, to the exact moment in the video. Hybrid retrieval: Atlas Vector Search (Gemini embeddings) plus Atlas Search full-text (BM25, typo-tolerant), merged with Reciprocal Rank Fusion, always pre-filtered by user
+- **Find exact words:** full-text search through every transcript, with the matching passages and their time
 - **Search and paging:** title search and source filter on the server, cursor-based "Load more"
 - **Abuse protection:** per-user daily job limit (TTL-indexed usage log, race-safe), burst rate limits, one live recording per user, capped socket message size, validated edits
 - **Operations:** structured JSON logs (pino) with request ids, per-step job timings saved on each note, security headers (helmet)
@@ -23,6 +25,7 @@ Turn lectures and meetings into study notes. Upload audio or video, paste a YouT
 |---|---|
 | Frontend | React (Vite), React Router, Bootstrap, Socket.IO client, react-markdown, markmap |
 | Backend | Node.js, Express, Mongoose, Socket.IO, multer, Zod, pino, helmet |
+| Search | Atlas Vector Search, Atlas Search, Gemini embeddings |
 | Database / queue | MongoDB Atlas (notes with status `queued` are the job queue) |
 | Speech-to-text | Deepgram (files and live streaming) |
 | AI notes | Google Gemini (free tier, with model fallback) |
@@ -68,6 +71,77 @@ transcript (timed segments)
    -> reduce: summary, key points, action items, keywords, mindmap from the parts' summaries
    -> notes = overview + each part's notes in order, headed with its time range
 ```
+
+"Ask your notes" (retrieval-augmented generation):
+
+```
+note finished / edited
+   -> indexer (background, one note at a time): summary piece + ~1200-character transcript
+      pieces with their time range -> Gemini embeddings (768 dimensions) -> notechunks
+      (pieces whose text didn't change keep their embedding; the new set replaces the old
+       one in a MongoDB transaction, only if the note wasn't edited or deleted meanwhile)
+question
+   -> embed -> Atlas Vector Search (by meaning) + Atlas Search (by words), both filtered by user
+   -> Reciprocal Rank Fusion -> top 8 pieces, numbered
+   -> Gemini answers from those pieces only, citing [n]; unknown citations are removed
+```
+
+The app creates the two Atlas Search indexes itself on startup and searches inside the app (exact cosine similarity and a MongoDB text index) until Atlas has built them, or when running on a MongoDB that isn't Atlas, as in the tests.
+
+<details>
+<summary>If the log says the search indexes couldn't be created</summary>
+
+In Atlas: your cluster, then **Atlas Search**, then **Create Search Index**, then the **JSON Editor**. Choose the `notechunks` collection of your database and create these two:
+
+`chunk_vectors`, type **Vector Search**:
+
+```json
+{
+  "fields": [
+    {
+      "type": "vector",
+      "path": "embedding",
+      "numDimensions": 768,
+      "similarity": "dotProduct"
+    },
+    {
+      "type": "filter",
+      "path": "user"
+    },
+    {
+      "type": "filter",
+      "path": "note"
+    },
+    {
+      "type": "filter",
+      "path": "model"
+    }
+  ]
+}
+```
+
+`chunk_text`, type **Atlas Search**:
+
+```json
+{
+  "mappings": {
+    "dynamic": false,
+    "fields": {
+      "text": {
+        "type": "string",
+        "analyzer": "lucene.standard"
+      },
+      "user": {
+        "type": "objectId"
+      },
+      "note": {
+        "type": "objectId"
+      }
+    }
+  }
+}
+```
+</details>
 
 The AI provider only answers "JSON matching this schema" (validated with Zod), so the splitting and combining work with any provider.
 

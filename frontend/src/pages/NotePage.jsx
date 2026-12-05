@@ -7,6 +7,7 @@ import NotesView from "../components/NotesView.jsx";
 import ProgressStatus from "../components/ProgressStatus.jsx";
 import EditTextForm from "../components/EditTextForm.jsx";
 import PrintableNote from "../components/PrintableNote.jsx";
+import AskPanel from "../components/AskPanel.jsx";
 import {
   downloadFile,
   noteToMarkdown,
@@ -29,7 +30,18 @@ const TABS = [
   { id: "notes", label: "Notes" },
   { id: "mindmap", label: "Mindmap" },
   { id: "transcript", label: "Transcript" },
+  { id: "ask", label: "Ask" },
 ];
+
+// Shown on the Ask tab while the note isn't searchable yet
+function searchIndexMessage(note) {
+  const index = note.searchIndex;
+  if (index?.status === "ready") return null;
+  if (index?.status === "failed") return `This note couldn't be prepared for questions: ${index.error}`;
+  if (note.status !== "done") return "Questions can be asked once the notes are ready.";
+  // Old notes, edited notes and new notes are (re)indexed in the background
+  return "This note is being prepared for questions; answers may miss it for a minute.";
+}
 
 function NotePage() {
   const { id } = useParams();
@@ -390,6 +402,14 @@ function NotePage() {
                 ))}
               {activeTab === "transcript" && (
                 <TranscriptView transcript={note.transcript} />
+              )}
+              {activeTab === "ask" && (
+                <>
+                  {searchIndexMessage(note) && (
+                    <p className="small text-muted">{searchIndexMessage(note)}</p>
+                  )}
+                  <AskPanel noteId={id} />
+                </>
               )}
             </div>
           </div>

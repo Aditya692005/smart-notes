@@ -22,6 +22,16 @@ const providers = {
   gemini: generateJsonWithGemini,
 };
 
+// JSON matching a Zod schema from the configured provider (also used by "Ask your notes").
+// request: { system, prompt, schema, maxOutputTokens?, signal? }
+export function generateJson(request) {
+  const provider = providers[env.llmProvider];
+  if (!provider) {
+    throw new Error(`Unknown LLM_PROVIDER: ${env.llmProvider}`);
+  }
+  return provider(request);
+}
+
 // Sizes in characters of transcript (speech is roughly 900 characters a minute)
 export const DEFAULT_LIMITS = {
   singlePassMaxChars: 60_000, // up to about an hour: notes in one AI call
@@ -41,10 +51,6 @@ export const DEFAULT_LIMITS = {
 // (signal: an AbortSignal; once aborted, no new AI calls start and running ones are cancelled)
 // returns: { notes: { summary, markdown, keyPoints, actionItems, keywords, mindmap }, parts }
 export async function generateStudyNotes(input, limits = DEFAULT_LIMITS) {
-  const generateJson = providers[env.llmProvider];
-  if (!generateJson) {
-    throw new Error(`Unknown LLM_PROVIDER: ${env.llmProvider}`);
-  }
   const { title, transcript, log = logger } = input;
 
   if (transcript.length > limits.singlePassMaxChars) {

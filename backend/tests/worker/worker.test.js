@@ -14,6 +14,7 @@ import { noteEvents } from "../../src/events/noteEvents.js";
 import { startNoteUpdates } from "../../src/events/noteUpdates.js";
 import { startWorker, stopWorker, wakeWorker } from "../../src/jobs/worker.js";
 import { MAX_ATTEMPTS } from "../../src/jobs/retry.js";
+import { wakeIndexer } from "../../src/jobs/indexer.js";
 import { toSpeechAudio } from "../../src/services/media.service.js";
 import { transcribe } from "../../src/services/stt/index.js";
 import { generateStudyNotes } from "../../src/services/llm/index.js";
@@ -27,6 +28,12 @@ import { createUser } from "../helpers/factories.js";
 vi.mock("../../src/services/media.service.js", () => ({ toSpeechAudio: vi.fn() }));
 vi.mock("../../src/services/stt/index.js", () => ({ transcribe: vi.fn() }));
 vi.mock("../../src/services/llm/index.js", () => ({ generateStudyNotes: vi.fn() }));
+// Search indexing has its own tests (tests/search); here we only check it's asked for
+vi.mock("../../src/jobs/indexer.js", () => ({
+  wakeIndexer: vi.fn(),
+  startIndexer: vi.fn(),
+  stopIndexer: vi.fn(async () => {}),
+}));
 vi.mock("../../src/services/youtube.service.js", async (importOriginal) => ({
   ...(await importOriginal()), // keep the real pickCaptionTrack etc.
   getVideoInfo: vi.fn(),
@@ -192,6 +199,10 @@ describe("uploaded files", () => {
     expect(timings.transcriptMs).toBeGreaterThanOrEqual(0);
     expect(timings.notesMs).toBeGreaterThanOrEqual(0);
     expect(timings.notesParts).toBe(1);
+
+    // The finished note is queued for "Ask your notes" indexing
+    expect((await Note.findById(queued._id)).searchIndex.status).toBe("pending");
+    expect(wakeIndexer).toHaveBeenCalled();
     expect(timings.totalMs).toBeGreaterThanOrEqual(timings.transcriptMs + timings.notesMs);
     await removed(filePath);
     await removed(`${filePath}.speech.mp3`);
@@ -262,6 +273,7 @@ describe("uploaded files", () => {
 
     expect(note.status).toBe("done");
     expect(generateStudyNotes).not.toHaveBeenCalled();
+    expect(note.searchIndex?.status).toBeUndefined(); // nothing to search
   });
 });
 

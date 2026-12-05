@@ -7,6 +7,8 @@ export default defineConfig({
     include: ["tests/**/*.test.js"],
     // Starts one in-memory MongoDB for the whole run (see the file for details)
     globalSetup: ["tests/globalSetup.js"],
+    // Fails any request to a real outside service (see the file)
+    setupFiles: ["tests/setup/noNetwork.js"],
     // Settings the app reads at startup. Tests never talk to Atlas, Deepgram or Gemini:
     // the database is in-memory and the external services are replaced with fakes.
     env: {
@@ -19,6 +21,9 @@ export default defineConfig({
       DAILY_JOB_LIMIT: "5",
       MAX_UPLOAD_MB: "1", // small, so the "file too large" test doesn't need 100 MB
       UPLOAD_DIR: path.join(os.tmpdir(), "smartnotes-test-uploads"),
+      // In-memory MongoDB has no Atlas Search: use the app's own (exact) search
+      SEARCH_ENGINE: "local",
+      EMBEDDING_MODEL: "test-embedding-model",
     },
     testTimeout: 20_000,
     hookTimeout: 120_000, // the first run downloads the MongoDB binary

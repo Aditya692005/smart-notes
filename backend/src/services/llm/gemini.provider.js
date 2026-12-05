@@ -1,6 +1,7 @@
-import { GoogleGenAI, ApiError as GeminiApiError } from "@google/genai";
+import { ApiError as GeminiApiError } from "@google/genai";
 import { z } from "zod";
 import { env } from "../../config/env.js";
+import { getGeminiClient } from "./geminiClient.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { OutputTooLongError } from "./errors.js";
 import { logger } from "../../utils/logger.js";
@@ -20,21 +21,6 @@ function toResponseSchema(schema) {
     jsonSchemas.set(schema, jsonSchema);
   }
   return jsonSchemas.get(schema);
-}
-
-let client;
-function getClient() {
-  if (!env.geminiApiKey) {
-    throw new ApiError(500, "GEMINI_API_KEY is not set in backend/.env");
-  }
-  client ??= new GoogleGenAI({
-    apiKey: env.geminiApiKey,
-    // One quick retry per model for brief overloads; then we move to the next model
-    httpOptions: {
-      retryOptions: { attempts: 2, initialDelay: 2, maxDelay: 5, httpStatusCodes: [500, 502, 503, 504] },
-    },
-  });
-  return client;
 }
 
 // Ask Gemini for JSON in the shape of `schema` (a Zod schema) and return the checked answer.
@@ -61,7 +47,7 @@ export async function generateJsonWithGemini(request) {
 }
 
 async function generateWithModel(model, { system, prompt, schema, maxOutputTokens = 16384, signal }) {
-  const response = await getClient().models.generateContent({
+  const response = await getGeminiClient().models.generateContent({
     model,
     contents: prompt,
     config: {

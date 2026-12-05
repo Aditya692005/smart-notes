@@ -6,6 +6,7 @@ import app from "./app.js";
 import { attachSockets } from "./sockets/index.js";
 import { stopAllRecordings } from "./sockets/live.socket.js";
 import { startNoteUpdates } from "./events/noteUpdates.js";
+import { ensureSearchIndexes } from "./services/search/atlasIndexes.js";
 import { startWorker, stopWorker } from "./jobs/worker.js";
 import { onShutdown } from "./utils/shutdown.js";
 import { logger } from "./utils/logger.js";
@@ -20,6 +21,10 @@ async function start() {
     // One HTTP server shared by Express (API) and Socket.IO (live updates)
     const server = http.createServer(app);
     const io = attachSockets(server);
+
+    // "Ask your notes": create the Atlas Search indexes if missing (local search until ready)
+    const engine = await ensureSearchIndexes();
+    logger.info({ engine }, "Search engine");
 
     // Note changes, from whichever process made them, pushed to the owners' browsers
     const noteUpdates = startNoteUpdates();

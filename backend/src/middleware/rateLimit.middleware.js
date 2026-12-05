@@ -22,3 +22,13 @@ export const jobLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: "Too many requests. Please wait a few minutes and try again." },
 });
+
+// Short-term brake on "Ask your notes", per logged-in user (the daily limit caps the total)
+export const askLimiter = rateLimit({
+  windowMs: 10 * MINUTE,
+  limit: 30,
+  keyGenerator: (req) => req.userId,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many questions in a short time. Please wait a few minutes." },
+});

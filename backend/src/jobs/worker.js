@@ -18,6 +18,8 @@ import {
 } from "../services/youtube.service.js";
 import { newLease, keepLeaseAlive } from "./lease.js";
 import { MAX_ATTEMPTS, isRetryable, retryDelayMs } from "./retry.js";
+import { startIndexer, stopIndexer, wakeIndexer } from "./indexer.js";
+import { needsReindex } from "../services/search/reindex.js";
 
 // MongoDB is the queue: a note with status "queued" is a waiting job. Any number of
 // worker processes can share it:
@@ -55,10 +57,14 @@ let queueWatcher;
 export async function startWorker() {
   stopping = false;
   queueWatcher = watchChanges(Note, QUEUED_PIPELINE, () => wakeWorker(), { name: "job-queue" });
-  poller = setInterval(wakeWorker, POLL_MS);
+  poller = setInterval(() => {
+    wakeWorker();
+    wakeIndexer(); // e.g. notes edited through the API, possibly in another process
+  }, POLL_MS);
   await queueWatcher.ready.catch(() => {}); // if it fails, it retries; polling still works
   logger.info({ concurrency: CONCURRENCY }, "Worker started");
   wakeWorker(); // jobs waiting from before, and jobs whose worker died
+  await startIndexer(); // notes that need (re)indexing for search, including ones from before
 }
 
 // Starts waiting jobs if there is room. Safe to call any number of times.
@@ -123,6 +129,7 @@ export async function stopWorker({ graceMs = env.shutdownGraceMs } = {}) {
   stopping = true;
   clearInterval(poller);
   await queueWatcher?.close();
+  const indexerStopped = stopIndexer({ graceMs: Math.min(5000, graceMs) });
 
   if (running.size) {
     logger.info({ jobs: running.size }, "Worker stopping, waiting for running jobs");
@@ -141,6 +148,7 @@ export async function stopWorker({ graceMs = env.shutdownGraceMs } = {}) {
     logger.info({ jobs: unfinished.length }, "Handed unfinished jobs back to the queue");
     await settled(unfinished, 3000); // let them stop FFmpeg / yt-dlp and tidy up
   }
+  await indexerStopped;
 }
 
 function settled(jobs, timeoutMs) {
@@ -218,7 +226,13 @@ async function processNote(note, job) {
     }
 
     timings.totalMs = Date.now() - started;
-    await Note.updateOne({ _id: note._id, "lease.token": token }, { $set: { timings }, $unset: { lease: 1 } });
+    // New notes (or a new transcript): the search index is rebuilt in the background
+    const reindex = note.transcript.text ? needsReindex() : { $set: {}, $unset: {} };
+    await Note.updateOne(
+      { _id: note._id, "lease.token": token },
+      { $set: { timings, ...reindex.$set }, $unset: { lease: 1, ...reindex.$unset } },
+    );
+    if (note.transcript.text) wakeIndexer();
     cleanup = "all";
     log.info(
       { ...timings, transcriptSource: note.transcript.source, audioSeconds: note.duration },

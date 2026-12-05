@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { Note } from "../models/Note.js";
+import { NoteChunk } from "../models/NoteChunk.js";
+import { needsReindex } from "../services/search/reindex.js";
 import { ApiError } from "../utils/ApiError.js";
 import { validate } from "../utils/validate.js";
 import { useDailyJob } from "../services/quota.service.js";
@@ -116,11 +118,15 @@ export async function updateNote(req, res) {
   }
   if (Object.keys(changes).length === 0) throw new ApiError(400, "Nothing to update");
 
-  const note = await Note.findOneAndUpdate(
-    { _id: req.params.id, user: req.userId },
-    { $set: changes },
-    { returnDocument: "after", runValidators: true },
-  );
+  // The title and notes are part of what "Ask your notes" searches: rebuild that
+  const searchable = "title" in topLevel || notes !== undefined;
+  const update = searchable
+    ? { $set: { ...changes, ...needsReindex().$set }, $unset: needsReindex().$unset }
+    : { $set: changes };
+  const note = await Note.findOneAndUpdate({ _id: req.params.id, user: req.userId }, update, {
+    returnDocument: "after",
+    runValidators: true,
+  });
   if (!note) throw new ApiError(404, "Note not found");
   res.json(note);
 }
@@ -147,11 +153,12 @@ export async function generateNotes(req, res) {
   res.status(202).json(note);
 }
 
-// DELETE /api/notes/:id
+// DELETE /api/notes/:id (and its search pieces)
 export async function deleteNote(req, res) {
   const { id } = req.params;
   const note = await Note.findOneAndDelete({ _id: id, user: req.userId }).select("+filePath");
   if (!note) throw new ApiError(404, "Note not found");
+  await NoteChunk.deleteMany({ note: note._id });
   // A queued upload still has its file on disk
   if (note.filePath) await fs.rm(note.filePath, { force: true });
   res.status(204).end();

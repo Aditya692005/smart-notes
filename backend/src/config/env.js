@@ -21,6 +21,8 @@ export const env = {
   // Abuse protection: new notes + regenerations per user in any 24 hours (each one
   // costs speech-to-text and AI quota)
   dailyJobLimit: Number(process.env.DAILY_JOB_LIMIT) || 20,
+  // Questions to "Ask your notes" per user in any 24 hours (each costs two AI calls)
+  dailyAskLimit: Number(process.env.DAILY_ASK_LIMIT) || 100,
 
   // Login tokens
   jwtSecret: process.env.JWT_SECRET,
@@ -45,6 +47,15 @@ export const env = {
   llmProvider: process.env.LLM_PROVIDER || 'gemini',
   llmModel: process.env.LLM_MODEL, // optional; tried before the provider's default models
   geminiApiKey: process.env.GEMINI_API_KEY,
+
+  // Search and "Ask your notes"
+  // One embedding model for everything: vectors from different models can't be compared.
+  // Changing it re-indexes every note automatically (in the background).
+  embeddingModel: process.env.EMBEDDING_MODEL || 'gemini-embedding-001',
+  // "atlas": Atlas Vector Search + Atlas Search (indexes are created on startup);
+  // "local": exact search inside the app (tests, or a MongoDB that isn't Atlas);
+  // "auto" (default): Atlas when its search indexes are ready, otherwise local
+  searchEngine: process.env.SEARCH_ENGINE || 'auto',
 
   // Background worker
   // RUN_WORKER=false: this process only serves the API (run `npm run worker` separately)

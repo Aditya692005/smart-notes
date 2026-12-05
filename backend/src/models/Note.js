@@ -68,6 +68,20 @@ const noteSchema = new mongoose.Schema(
     mindmap: String, // markdown outline, rendered by markmap
     tags: [String],
 
+    // "Ask your notes": the note's searchable pieces (NoteChunk) and whether they are
+    // up to date. Kept separate from `status`: a note is usable while it's indexed.
+    searchIndex: {
+      status: { type: String, enum: ["pending", "indexing", "ready", "failed"] },
+      model: String, // embedding model of the current pieces
+      chunks: Number,
+      indexedAt: Date,
+      error: String,
+      attempts: Number,
+      runAfter: Date, // a retry waits until then
+      token: String, // held by the indexer working on it (fencing, like the job lease)
+      lockedUntil: Date,
+    },
+
     // How long the last processing run took, per step (milliseconds)
     timings: {
       transcriptMs: Number,
@@ -82,6 +96,10 @@ const noteSchema = new mongoose.Schema(
       transform: (doc, ret) => {
         delete ret.filePath;
         delete ret.lease;
+        if (ret.searchIndex) {
+          delete ret.searchIndex.token;
+          delete ret.searchIndex.lockedUntil;
+        }
         return ret;
       },
     },
@@ -94,6 +112,8 @@ noteSchema.index({ user: 1, createdAt: -1, _id: -1 });
 // The worker's queries: queued jobs that are due, and running jobs whose lease ran out
 noteSchema.index({ status: 1, runAfter: 1 });
 noteSchema.index({ status: 1, "lease.expiresAt": 1 });
+// The indexer's query: finished notes whose search index needs (re)building
+noteSchema.index({ status: 1, "searchIndex.status": 1 });
 
 // Live updates to browsers come from a MongoDB change stream (events/noteUpdates.js),
 // so they work whichever process saved the note.
