@@ -19,3 +19,11 @@ export const deleteNote = (id) =>
   request(`/api/notes/${id}`, { method: "DELETE" });
 export const generateNotes = (id) =>
   request(`/api/notes/${id}/generate`, { method: "POST" });
+
+// Share links: { token, createdAt, expiresAt }. expiresInDays: 1, 7, 30 or null (no expiry)
+export const shareNote = (id, expiresInDays = null) =>
+  request(`/api/notes/${id}/share`, { method: "POST", body: { expiresInDays } });
+export const stopSharing = (id) => request(`/api/notes/${id}/share`, { method: "DELETE" });
+
+// Anyone with the link, no login needed
+export const getSharedNote = (token) => request(`/api/shared/${encodeURIComponent(token)}`);

@@ -68,6 +68,16 @@ const noteSchema = new mongoose.Schema(
     mindmap: String, // markdown outline, rendered by markmap
     tags: [String],
 
+    // Names for the speakers speech-to-text found: { "Speaker 1": "Prof. Rao" }.
+    // The segments keep their labels; the names are applied when showing them.
+    speakerNames: { type: Map, of: String },
+
+    // Read-only link for anyone who has it: /shared/<token>. Only the owner sees the token.
+    share: {
+      type: new mongoose.Schema({ token: String, createdAt: Date, expiresAt: Date }, { _id: false }),
+      default: undefined,
+    },
+
     // "Ask your notes": the note's searchable pieces (NoteChunk) and whether they are
     // up to date. Kept separate from `status`: a note is usable while it's indexed.
     searchIndex: {
@@ -112,6 +122,9 @@ noteSchema.index({ user: 1, createdAt: -1, _id: -1 });
 // The worker's queries: queued jobs that are due, and running jobs whose lease ran out
 noteSchema.index({ status: 1, runAfter: 1 });
 noteSchema.index({ status: 1, "lease.expiresAt": 1 });
+// Opening a shared link: find the note by its token (only notes that are shared)
+noteSchema.index({ "share.token": 1 }, { unique: true, partialFilterExpression: { "share.token": { $exists: true } } });
+
 // The indexer's query: finished notes whose search index needs (re)building
 noteSchema.index({ status: 1, "searchIndex.status": 1 });
 

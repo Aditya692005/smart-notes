@@ -43,7 +43,7 @@ describe("daily job limit", () => {
     const refused = await addYoutube();
 
     expect(refused.status).toBe(429);
-    expect(refused.body.message).toMatch(/Daily limit reached \(5 recordings per 24 hours\)/);
+    expect(refused.body.message).toMatch(/Daily limit reached \(5 recordings and AI jobs per 24 hours\)/);
     expect(await Note.countDocuments({ user: alice.user._id })).toBe(LIMIT);
   });
 

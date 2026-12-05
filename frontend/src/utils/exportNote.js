@@ -1,4 +1,5 @@
 import { formatTime } from "./formatTime.js";
+import { speakerName } from "./timestamps.js";
 
 // "DBMS Lecture 5: Joins?" -> "DBMS Lecture 5 Joins"
 export function safeFileName(title) {
@@ -36,8 +37,14 @@ export function noteToMarkdown(note) {
   }
 
   const segments = note.transcript?.segments || [];
+  // Speakers (with the names the owner gave them) when more than one was found
+  const showSpeakers = new Set(segments.map((s) => s.speaker).filter(Boolean)).size > 1;
+  const line = (s) => {
+    const who = showSpeakers && s.speaker ? ` ${speakerName(s.speaker, note.speakerNames)}:` : "";
+    return `**[${formatTime(s.start)}]${who}** ${s.text}`;
+  };
   if (segments.length) {
-    parts.push(`## Transcript\n\n${segments.map((s) => `**[${formatTime(s.start)}]** ${s.text}`).join("\n\n")}`);
+    parts.push(`## Transcript\n\n${segments.map(line).join("\n\n")}`);
   } else if (note.transcript?.text) {
     parts.push(`## Transcript\n\n${note.transcript.text}`);
   }

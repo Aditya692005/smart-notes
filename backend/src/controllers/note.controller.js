@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { Note } from "../models/Note.js";
 import { NoteChunk } from "../models/NoteChunk.js";
+import { Flashcard } from "../models/Flashcard.js";
 import { needsReindex } from "../services/search/reindex.js";
 import { ApiError } from "../utils/ApiError.js";
 import { validate } from "../utils/validate.js";
@@ -104,31 +105,57 @@ const UpdateNoteSchema = z.strictObject({
     .optional(),
   mindmap: text(50_000, "Mindmap").optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20, "Too many tags").optional(),
+  // { "Speaker 1": "Prof. Rao" }; an empty name removes the name
+  speakers: z
+    .record(z.string().max(20), z.string().trim().max(60, "Speaker names are limited to 60 characters"))
+    .refine((names) => Object.keys(names).length <= 50, "Too many speakers")
+    .optional(),
 });
 
-// PATCH /api/notes/:id -> edit title / notes / mindmap / tags
+// PATCH /api/notes/:id -> edit title / notes / mindmap / tags / speaker names
 // Only the fields sent are changed: { notes: { summary } } updates the summary and
 // keeps the key points, keywords etc. as they are.
 export async function updateNote(req, res) {
-  const { notes, ...topLevel } = validate(UpdateNoteSchema, req.body);
+  const { notes, speakers, ...topLevel } = validate(UpdateNoteSchema, req.body);
 
-  const changes = { ...topLevel };
+  const set = { ...topLevel };
+  const unset = {};
   for (const [field, value] of Object.entries(notes ?? {})) {
-    changes[`notes.${field}`] = value; // MongoDB "dot notation": set one field inside notes
+    set[`notes.${field}`] = value; // MongoDB "dot notation": set one field inside notes
   }
-  if (Object.keys(changes).length === 0) throw new ApiError(400, "Nothing to update");
+  if (speakers) {
+    await checkSpeakers(req, Object.keys(speakers));
+    for (const [label, name] of Object.entries(speakers)) {
+      if (name) set[`speakerNames.${label}`] = name;
+      else unset[`speakerNames.${label}`] = 1;
+    }
+  }
+  if (!Object.keys(set).length && !Object.keys(unset).length) throw new ApiError(400, "Nothing to update");
 
   // The title and notes are part of what "Ask your notes" searches: rebuild that
-  const searchable = "title" in topLevel || notes !== undefined;
-  const update = searchable
-    ? { $set: { ...changes, ...needsReindex().$set }, $unset: needsReindex().$unset }
-    : { $set: changes };
+  if ("title" in topLevel || notes !== undefined) {
+    Object.assign(set, needsReindex().$set);
+    Object.assign(unset, needsReindex().$unset);
+  }
+  const update = {};
+  if (Object.keys(set).length) update.$set = set;
+  if (Object.keys(unset).length) update.$unset = unset;
+
   const note = await Note.findOneAndUpdate({ _id: req.params.id, user: req.userId }, update, {
     returnDocument: "after",
     runValidators: true,
   });
   if (!note) throw new ApiError(404, "Note not found");
   res.json(note);
+}
+
+// Speaker labels must be ones speech-to-text found in this recording
+async function checkSpeakers(req, labels) {
+  const note = await Note.findOne({ _id: req.params.id, user: req.userId }).select("transcript.segments.speaker").lean();
+  if (!note) throw new ApiError(404, "Note not found");
+  const found = new Set((note.transcript?.segments ?? []).map((segment) => segment.speaker).filter(Boolean));
+  const unknown = labels.find((label) => !found.has(label));
+  if (unknown) throw new ApiError(400, `This recording has no speaker called "${unknown}"`);
 }
 
 // POST /api/notes/:id/generate -> queue (re)generating notes + mindmap from the transcript
@@ -153,12 +180,12 @@ export async function generateNotes(req, res) {
   res.status(202).json(note);
 }
 
-// DELETE /api/notes/:id (and its search pieces)
+// DELETE /api/notes/:id (and its search pieces and flashcards)
 export async function deleteNote(req, res) {
   const { id } = req.params;
   const note = await Note.findOneAndDelete({ _id: id, user: req.userId }).select("+filePath");
   if (!note) throw new ApiError(404, "Note not found");
-  await NoteChunk.deleteMany({ note: note._id });
+  await Promise.all([NoteChunk.deleteMany({ note: note._id }), Flashcard.deleteMany({ note: note._id })]);
   // A queued upload still has its file on disk
   if (note.filePath) await fs.rm(note.filePath, { force: true });
   res.status(204).end();

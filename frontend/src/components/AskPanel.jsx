@@ -11,8 +11,9 @@ const MODES = [
 
 // "Ask your notes": a question answered from the user's recordings with numbered
 // citations, or a plain word search through the transcripts.
-// noteId (optional): only this note.
-function AskPanel({ noteId }) {
+// noteId (optional): only this note. onSeek(seconds) (optional, with noteId): sources'
+// times jump within the page instead of opening the note.
+function AskPanel({ noteId, onSeek }) {
   const [mode, setMode] = useState("ask");
   const [text, setText] = useState("");
   const [result, setResult] = useState(null); // { mode, query, answer?, answerable?, sources }
@@ -78,12 +79,17 @@ function AskPanel({ noteId }) {
       </form>
 
       {error && <div className="alert alert-danger">{error}</div>}
-      {result && (result.mode === "ask" ? <Answer result={result} /> : <Passages result={result} />)}
+      {result &&
+        (result.mode === "ask" ? (
+          <Answer result={result} onSeek={onSeek} />
+        ) : (
+          <Passages result={result} onSeek={onSeek} />
+        ))}
     </div>
   );
 }
 
-function Answer({ result }) {
+function Answer({ result, onSeek }) {
   const cited = result.sources.filter((s) => s.cited);
   const others = result.sources.filter((s) => !s.cited);
   return (
@@ -94,25 +100,25 @@ function Answer({ result }) {
       {cited.length > 0 && (
         <>
           <h3 className="h6">Sources</h3>
-          <SourceList sources={cited} query={result.query} />
+          <SourceList sources={cited} query={result.query} onSeek={onSeek} />
         </>
       )}
       {others.length > 0 && (
         <details className="mt-2">
           <summary className="small text-muted">Other passages that were searched ({others.length})</summary>
-          <SourceList sources={others} query={result.query} />
+          <SourceList sources={others} query={result.query} onSeek={onSeek} />
         </details>
       )}
     </div>
   );
 }
 
-function Passages({ result }) {
+function Passages({ result, onSeek }) {
   if (!result.sources.length) return <p className="text-muted">No passages contain those words.</p>;
-  return <SourceList sources={result.sources} query={result.query} />;
+  return <SourceList sources={result.sources} query={result.query} onSeek={onSeek} />;
 }
 
-function SourceList({ sources, query }) {
+function SourceList({ sources, query, onSeek }) {
   return (
     <ol className="list-group mt-2">
       {sources.map((source) => (
@@ -123,13 +129,19 @@ function SourceList({ sources, query }) {
               {source.noteTitle}
             </Link>
             {source.timeRange &&
-              (source.url ? (
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.timeRange} (watch)
-                </a>
+              (onSeek ? (
+                <button type="button" className="btn btn-link btn-sm p-0" onClick={() => onSeek(source.start)}>
+                  {source.timeRange}
+                </button>
               ) : (
-                <span className="text-muted">{source.timeRange}</span>
+                // Opens the note at that moment (the video starts there for YouTube notes)
+                <Link to={`/notes/${source.noteId}?t=${Math.floor(source.start)}`}>{source.timeRange}</Link>
               ))}
+            {source.url && (
+              <a href={source.url} target="_blank" rel="noreferrer" className="text-muted">
+                on YouTube
+              </a>
+            )}
             {source.kind === "summary" && <span className="text-muted">summary</span>}
           </div>
           <p className="small mb-0" style={{ whiteSpace: "pre-line" }}>

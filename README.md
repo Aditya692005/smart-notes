@@ -15,6 +15,10 @@ Turn lectures and meetings into study notes. Upload audio or video, paste a YouT
 - **Accounts:** each user sees only their own notes
 - **Ask your notes (RAG):** ask a question across all your recordings (or one) and get an answer written only from them, with numbered citations that link to the recording and, for YouTube, to the exact moment in the video. Hybrid retrieval: Atlas Vector Search (Gemini embeddings) plus Atlas Search full-text (BM25, typo-tolerant), merged with Reciprocal Rank Fusion, always pre-filtered by user
 - **Find exact words:** full-text search through every transcript, with the matching passages and their time
+- **Clickable timestamps:** YouTube notes embed the video; every time in the transcript, in the notes' part headings and in Ask citations jumps the video there, and the line being spoken is highlighted as it plays. Other notes jump to that line of the transcript
+- **Flashcards with spaced repetition:** the AI writes question/answer cards from a note (no repeats of existing questions), or write your own; study them with SM-2 scheduling ("Again / Hard / Good / Easy", each showing when the card would come back). Reviews use compare-and-set, so a double click or a second tab can't apply two grades
+- **Speaker names:** rename "Speaker 1" to a real name; used in the transcript, exports and shared links
+- **Share links:** a read-only link to a note (notes, mindmap, transcript, video) for anyone, optionally expiring after 1, 7 or 30 days, revocable at any time; the public endpoint returns an allowlist of fields only, with `no-store` and `noindex` headers
 - **Search and paging:** title search and source filter on the server, cursor-based "Load more"
 - **Abuse protection:** per-user daily job limit (TTL-indexed usage log, race-safe), burst rate limits, one live recording per user, capped socket message size, validated edits
 - **Operations:** structured JSON logs (pino) with request ids, per-step job timings saved on each note, security headers (helmet)

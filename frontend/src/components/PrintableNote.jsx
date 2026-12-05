@@ -14,7 +14,7 @@ function PrintableNote({ note }) {
       {note.transcript?.text && (
         <section className="mt-4" style={{ breakBefore: "page" }}>
           <h3 className="h5">Transcript</h3>
-          <TranscriptView transcript={note.transcript} />
+          <TranscriptView transcript={note.transcript} speakerNames={note.speakerNames} />
         </section>
       )}
     </div>

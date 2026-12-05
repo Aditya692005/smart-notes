@@ -32,3 +32,12 @@ export const askLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: "Too many questions in a short time. Please wait a few minutes." },
 });
+
+// Shared links are public: limit per IP address (also makes guessing links pointless)
+export const publicLimiter = rateLimit({
+  windowMs: 15 * MINUTE,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests, please try again in a few minutes" },
+});

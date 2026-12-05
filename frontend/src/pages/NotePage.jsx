@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getNote, updateNote, generateNotes } from "../api/notes.api.js";
 import { socket } from "../api/socket.js";
 import TranscriptView from "../components/TranscriptView.jsx";
@@ -8,6 +8,11 @@ import ProgressStatus from "../components/ProgressStatus.jsx";
 import EditTextForm from "../components/EditTextForm.jsx";
 import PrintableNote from "../components/PrintableNote.jsx";
 import AskPanel from "../components/AskPanel.jsx";
+import YouTubePlayer from "../components/YouTubePlayer.jsx";
+import FlashcardsPanel from "../components/FlashcardsPanel.jsx";
+import SharePanel from "../components/SharePanel.jsx";
+import SpeakerNamesForm from "../components/SpeakerNamesForm.jsx";
+import { youtubeVideoId } from "../utils/timestamps.js";
 import {
   downloadFile,
   noteToMarkdown,
@@ -30,6 +35,7 @@ const TABS = [
   { id: "notes", label: "Notes" },
   { id: "mindmap", label: "Mindmap" },
   { id: "transcript", label: "Transcript" },
+  { id: "flashcards", label: "Flashcards" },
   { id: "ask", label: "Ask" },
 ];
 
@@ -43,8 +49,17 @@ function searchIndexMessage(note) {
   return "This note is being prepared for questions; answers may miss it for a minute.";
 }
 
+// A fresh page for each note and each ?t= (a link to a moment, e.g. from Ask)
+function NotePageRoute() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  return <NotePage key={`${id}|${params.get("t")}`} />;
+}
+
 function NotePage() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const startTime = params.get("t") !== null && Number.isFinite(Number(params.get("t"))) ? Number(params.get("t")) : null;
   const [note, setNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,9 +68,16 @@ function NotePage() {
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
 
-  const [tab, setTab] = useState(null); // null = pick automatically
+  const [tab, setTab] = useState(startTime !== null ? "transcript" : null); // null = pick automatically
   const [generateError, setGenerateError] = useState("");
-  const [editing, setEditing] = useState(null); // null | "notes" | "mindmap"
+  const [editing, setEditing] = useState(null); // null | "notes" | "mindmap" | "speakers"
+  const [sharing, setSharing] = useState(false);
+
+  // Timestamps: YouTube notes have the video on the page; jumping plays it from there.
+  // Any note scrolls its transcript to that moment.
+  const playerRef = useRef(null);
+  const [playingTime, setPlayingTime] = useState(null);
+  const [focus, setFocus] = useState(startTime !== null ? { time: startTime, key: 0 } : null);
 
   useEffect(() => {
     async function load() {
@@ -149,6 +171,22 @@ function NotePage() {
     setEditing(null);
   }
 
+  // Jump to a moment of the recording (a transcript time, a part heading, a citation)
+  function seek(seconds) {
+    setFocus({ time: seconds, key: Date.now() });
+    if (playerRef.current && videoId) {
+      playerRef.current.seekTo(seconds);
+    } else {
+      openTab("transcript"); // no video to play: show the words said at that moment
+    }
+  }
+
+  async function saveSpeakers(names) {
+    const updated = await updateNote(id, { speakers: names });
+    setNote(updated);
+    setEditing(null);
+  }
+
   if (loading) {
     return (
       <div className="text-center py-5">
@@ -172,6 +210,8 @@ function NotePage() {
   const hasTranscript = Boolean(note.transcript?.text);
   const hasNotes = Boolean(note.notes?.markdown || note.notes?.summary);
   const activeTab = tab ?? (hasNotes ? "notes" : "transcript");
+  const videoId = note.sourceType === "youtube" ? youtubeVideoId(note.sourceUrl) : null;
+  const speakerCount = new Set((note.transcript?.segments ?? []).map((s) => s.speaker).filter(Boolean)).size;
 
   return (
     <div>
@@ -293,6 +333,23 @@ function NotePage() {
             >
               Print / Save as PDF
             </button>
+            {note.status === "done" && (
+              <button
+                className={`btn btn-sm ${note.share ? "btn-success" : "btn-outline-secondary"}`}
+                onClick={() => setSharing(!sharing)}
+              >
+                {note.share ? "Shared" : "Share"}
+              </button>
+            )}
+          </div>
+        )}
+        {sharing && note.status === "done" && (
+          <SharePanel noteId={id} share={note.share} onChange={(share) => setNote({ ...note, share })} />
+        )}
+
+        {videoId && hasTranscript && (
+          <div className="mb-3" style={{ maxWidth: 640 }}>
+            <YouTubePlayer ref={playerRef} videoId={videoId} startAt={startTime} onTime={setPlayingTime} />
           </div>
         )}
         {generateError && (
@@ -349,7 +406,7 @@ function NotePage() {
                         </button>
                       </div>
                     )}
-                    <NotesView notes={note.notes} />
+                    <NotesView notes={note.notes} onSeek={seek} />
                   </>
                 ) : (
                   <p className="text-muted mb-0">
@@ -400,15 +457,41 @@ function NotePage() {
                       : 'No mindmap yet. Click "Generate notes".'}
                   </p>
                 ))}
-              {activeTab === "transcript" && (
-                <TranscriptView transcript={note.transcript} />
+              {activeTab === "transcript" &&
+                (editing === "speakers" ? (
+                  <SpeakerNamesForm
+                    segments={note.transcript.segments}
+                    speakerNames={note.speakerNames}
+                    onSave={saveSpeakers}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : (
+                  <>
+                    {speakerCount > 1 && !processing && (
+                      <div className="text-end mb-2">
+                        <button className="btn btn-outline-secondary btn-sm" onClick={() => setEditing("speakers")}>
+                          Name the speakers
+                        </button>
+                      </div>
+                    )}
+                    <TranscriptView
+                      transcript={note.transcript}
+                      speakerNames={note.speakerNames}
+                      onSeek={seek}
+                      activeTime={playingTime}
+                      focus={focus}
+                    />
+                  </>
+                ))}
+              {activeTab === "flashcards" && (
+                <FlashcardsPanel noteId={id} canGenerate={hasNotes && note.status === "done"} />
               )}
               {activeTab === "ask" && (
                 <>
                   {searchIndexMessage(note) && (
                     <p className="small text-muted">{searchIndexMessage(note)}</p>
                   )}
-                  <AskPanel noteId={id} />
+                  <AskPanel noteId={id} onSeek={seek} />
                 </>
               )}
             </div>
@@ -421,4 +504,4 @@ function NotePage() {
   );
 }
 
-export default NotePage;
+export default NotePageRoute;

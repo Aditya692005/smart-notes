@@ -3,6 +3,8 @@ import Dashboard from "./pages/Dashboard.jsx";
 import NotePage from "./pages/NotePage.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
 import AskPage from "./pages/AskPage.jsx";
+import StudyPage from "./pages/StudyPage.jsx";
+import SharedNotePage from "./pages/SharedNotePage.jsx";
 import RequireAuth from "./auth/RequireAuth.jsx";
 import { useAuth } from "./auth/authContext.js";
 
@@ -22,6 +24,9 @@ function App() {
             <Link to="/ask" className="btn btn-outline-primary btn-sm">
               Ask your notes
             </Link>
+            <Link to="/study" className="btn btn-outline-primary btn-sm">
+              Study
+            </Link>
             <span className="text-muted small">{user.name}</span>
             <button className="btn btn-outline-secondary btn-sm" onClick={logout}>
               Log out
@@ -35,6 +40,9 @@ function App() {
         <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/notes/:id" element={<RequireAuth><NotePage /></RequireAuth>} />
         <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
+        <Route path="/study" element={<RequireAuth><StudyPage /></RequireAuth>} />
+        {/* Public: anyone with a share link */}
+        <Route path="/shared/:token" element={<SharedNotePage />} />
         <Route path="*" element={<p className="text-muted">Page not found.</p>} />
       </Routes>
     </div>

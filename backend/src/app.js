@@ -11,6 +11,8 @@ import authRoutes from "./routes/auth.routes.js";
 import noteRoutes from "./routes/note.routes.js";
 import uploadRoutes from "./routes/upload.routes.js";
 import askRoutes from "./routes/ask.routes.js";
+import flashcardRoutes from "./routes/flashcard.routes.js";
+import sharedRoutes from "./routes/shared.routes.js";
 import { requireAuth } from "./middleware/auth.middleware.js";
 
 const app = express();
@@ -61,6 +63,8 @@ app.use("/api/auth", authRoutes);
 // Everything about notes requires a logged-in user
 app.use("/api/notes", requireAuth, noteRoutes);
 app.use("/api/upload", requireAuth, uploadRoutes);
+app.use("/api/flashcards", requireAuth, flashcardRoutes);
+app.use("/api/shared", sharedRoutes); // public: anyone with a share link
 app.use(["/api/ask", "/api/search"], requireAuth); // only these two paths need the login check here
 app.use("/api", askRoutes);
 

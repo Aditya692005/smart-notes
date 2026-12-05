@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getNotes, deleteNote } from "../api/notes.api.js";
+import { getDueFlashcards } from "../api/flashcards.api.js";
 import { socket } from "../api/socket.js";
 import NoteItem from "../components/NoteItem.jsx";
 import NewNotePanel from "../components/NewNotePanel.jsx";
@@ -34,7 +35,19 @@ function Dashboard() {
   const [loadedKey, setLoadedKey] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const [cardsDue, setCardsDue] = useState(0);
   const navigate = useNavigate();
+
+  // "N flashcards due" reminder (just the count)
+  useEffect(() => {
+    let current = true;
+    getDueFlashcards({ limit: 1 })
+      .then((data) => current && setCardsDue(data.due))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const listKey = `${query}|${sourceFilter}|${reloadKey}`;
   const loading = loadedKey !== listKey;
@@ -122,6 +135,16 @@ function Dashboard() {
 
   return (
     <div>
+      {cardsDue > 0 && (
+        <div className="alert alert-info d-flex justify-content-between align-items-center py-2">
+          <span>
+            {cardsDue} flashcard{cardsDue === 1 ? " is" : "s are"} due for review.
+          </span>
+          <Link to="/study" className="btn btn-primary btn-sm">
+            Study now
+          </Link>
+        </div>
+      )}
       <NewNotePanel onCreated={handleCreated} />
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h2 className="h4 mb-0">

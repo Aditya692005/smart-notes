@@ -6,12 +6,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Separate daily allowances: recordings (speech-to-text + notes) and questions
 const QUOTAS = {
-  job: { actions: ["upload", "youtube", "live", "regenerate"], limit: () => env.dailyJobLimit, unit: "recordings" },
+  // Flashcard generation is an AI job too, so it shares the recordings allowance
+  job: {
+    actions: ["upload", "youtube", "live", "regenerate", "flashcards"],
+    limit: () => env.dailyJobLimit,
+    unit: "recordings and AI jobs",
+  },
   ask: { actions: ["ask"], limit: () => env.dailyAskLimit, unit: "questions" },
 };
 
 // Records one job for the user, or throws a 429 if they've used up today's limit.
-// action: "upload" | "youtube" | "live" | "regenerate"
+// action: "upload" | "youtube" | "live" | "regenerate" | "flashcards"
 export function useDailyJob(userId, action) {
   return useDaily(QUOTAS.job, userId, action);
 }
