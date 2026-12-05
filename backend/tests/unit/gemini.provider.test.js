@@ -38,7 +38,6 @@ const modelsTried = () => generateContent.mock.calls.map(([request]) => request.
 
 beforeEach(() => {
   generateContent.mockReset();
-  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 describe("generateWithGemini", () => {

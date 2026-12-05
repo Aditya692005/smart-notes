@@ -29,6 +29,7 @@ export function errorHandler(err, req, res, next) {
     }
   }
 
-  if (status === 500) console.error(err);
+  // Unexpected errors: the request log line (pino-http) includes this error and its stack
+  if (status === 500) res.err = err;
   res.status(status).json({ message });
 }

@@ -1,4 +1,4 @@
-import fs from "node:fs/promises";
+import { openAsBlob } from "node:fs";
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
 
@@ -12,7 +12,9 @@ export async function transcribeWithDeepgram(filePath) {
     throw new Error("DEEPGRAM_API_KEY is not set in backend/.env");
   }
 
-  const audio = await fs.readFile(filePath);
+  // A Blob backed by the file on disk: fetch streams it to Deepgram in pieces, so a
+  // long recording is never loaded into memory all at once
+  const audio = await openAsBlob(filePath, { type: "audio/mpeg" });
 
   const res = await fetch(LISTEN_URL, {
     method: "POST",

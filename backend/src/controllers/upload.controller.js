@@ -5,6 +5,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { getMediaKind } from "../middleware/upload.middleware.js";
 import { wakeWorker } from "../jobs/worker.js";
 import { parseYoutubeUrl, YOUTUBE_DEFAULT_TITLE } from "../services/youtube.service.js";
+import { useDailyJob } from "../services/quota.service.js";
 
 // POST /api/upload/file  (multipart: media=<file>, title=<optional>)
 // Saves the file and queues it; the background worker does the processing.
@@ -17,6 +18,7 @@ export async function uploadFile(req, res) {
 
   let note;
   try {
+    await useDailyJob(req.userId, "upload");
     note = await Note.create({
       user: req.userId,
       title,
@@ -27,7 +29,7 @@ export async function uploadFile(req, res) {
       filePath: req.file.path,
     });
   } catch (err) {
-    await fs.rm(req.file.path, { force: true }); // nobody will process it
+    await fs.rm(req.file.path, { force: true }); // nobody will process it (e.g. daily limit reached)
     throw err;
   }
 
@@ -40,6 +42,7 @@ export async function uploadFile(req, res) {
 export async function uploadYoutube(req, res) {
   const url = parseYoutubeUrl(req.body.url);
   if (!url) throw new ApiError(400, "Please enter a valid YouTube video link");
+  await useDailyJob(req.userId, "youtube");
 
   const note = await Note.create({
     user: req.userId,

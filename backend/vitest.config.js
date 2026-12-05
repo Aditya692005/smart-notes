@@ -15,6 +15,8 @@ export default defineConfig({
       JWT_SECRET: "test-secret",
       GEMINI_API_KEY: "test-gemini-key",
       DEEPGRAM_API_KEY: "test-deepgram-key",
+      LOG_LEVEL: "silent", // keep test output readable
+      DAILY_JOB_LIMIT: "5",
       MAX_UPLOAD_MB: "1", // small, so the "file too large" test doesn't need 100 MB
       UPLOAD_DIR: path.join(os.tmpdir(), "smartnotes-test-uploads"),
     },

@@ -14,6 +14,14 @@ export const env = {
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   trustProxy: process.env.TRUST_PROXY === '1', // set to 1 when hosted behind a proxy
 
+  // Logs: JSON in production (for log tools), readable colours locally, nothing in tests
+  logLevel: process.env.LOG_LEVEL || 'info',
+  prettyLogs: !['production', 'test'].includes(process.env.NODE_ENV),
+
+  // Abuse protection: new notes + regenerations per user in any 24 hours (each one
+  // costs speech-to-text and AI quota)
+  dailyJobLimit: Number(process.env.DAILY_JOB_LIMIT) || 20,
+
   // Login tokens
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',

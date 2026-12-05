@@ -59,6 +59,13 @@ const noteSchema = new mongoose.Schema(
 
     mindmap: String, // markdown outline, rendered by markmap
     tags: [String],
+
+    // How long the last processing run took, per step (milliseconds)
+    timings: {
+      transcriptMs: Number,
+      notesMs: Number,
+      totalMs: Number,
+    },
   },
   {
     timestamps: true, // adds createdAt / updatedAt automatically
@@ -70,6 +77,9 @@ const noteSchema = new mongoose.Schema(
     },
   },
 );
+
+// The notes list: one user's notes, newest first (also used for paging)
+noteSchema.index({ user: 1, createdAt: -1, _id: -1 });
 
 // Every save (status/progress changes included) is announced for live updates
 noteSchema.post("save", (doc) => publishNoteUpdate(doc));

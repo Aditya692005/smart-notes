@@ -10,7 +10,12 @@ const userRoom = (userId) => `user:${userId}`;
 // Live connection: note updates ("note:update") and live recording.
 // Only logged-in users can connect, and each only receives their own notes' updates.
 export function attachSockets(httpServer) {
-  const io = new Server(httpServer, { cors: { origin: env.clientUrl } });
+  const io = new Server(httpServer, {
+    cors: { origin: env.clientUrl },
+    // Largest message a client may send (default 1 MB). Audio chunks are a few KB;
+    // anything bigger than this closes the connection.
+    maxHttpBufferSize: 256 * 1024,
+  });
 
   // Runs once per connection, before anything else: check the login token
   io.use(async (socket, next) => {

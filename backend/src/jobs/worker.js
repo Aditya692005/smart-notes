@@ -3,6 +3,7 @@ import path from "node:path";
 import { env } from "../config/env.js";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
+import { logger } from "../utils/logger.js";
 import { toSpeechAudio } from "../services/media.service.js";
 import { transcribe } from "../services/stt/index.js";
 import { addNotesToNote } from "../services/notes.service.js";
@@ -30,7 +31,7 @@ export async function startWorker() {
     { status: { $in: IN_PROGRESS } },
     { $set: { status: "queued", progress: 0 } },
   );
-  if (modifiedCount) console.log(`Worker: re-queued ${modifiedCount} interrupted job(s)`);
+  if (modifiedCount) logger.info({ count: modifiedCount }, "Worker re-queued interrupted jobs");
 
   setInterval(wakeWorker, POLL_MS);
   wakeWorker();
@@ -64,7 +65,7 @@ async function tick() {
       });
     }
   } catch (err) {
-    console.error("Worker error:", err.message);
+    logger.error({ err }, "Worker could not claim a job");
   } finally {
     ticking = false;
     if (tickAgain) {
@@ -85,27 +86,42 @@ async function setStage(note, status, progress) {
 // Steps already done (e.g. the transcript) are skipped, so jobs can resume.
 async function processNote(note) {
   const tempFiles = note.filePath ? [note.filePath] : [];
+  const log = logger.child({ noteId: String(note._id), sourceType: note.sourceType });
+  const started = Date.now();
+  const timings = {}; // milliseconds per step, saved on the note and logged
 
   try {
     if (!note.transcript?.text) {
+      const stepStart = Date.now();
       if (note.sourceType === "youtube") {
-        await transcribeYoutube(note, tempFiles);
+        await transcribeYoutube(note, tempFiles, log);
       } else if (note.sourceType === "live") {
         // Live notes are transcribed while recording; nothing to redo
         throw new ApiError(410, "The recording ended before any speech was captured");
       } else {
         await transcribeUpload(note, tempFiles);
       }
+      timings.transcriptMs = Date.now() - stepStart;
     }
 
     // Text -> study notes + mindmap (skipped if no speech was found)
     if (note.transcript.text) {
+      const stepStart = Date.now();
       await addNotesToNote(note);
+      timings.notesMs = Date.now() - stepStart;
     } else {
       await setStage(note, "done", 100);
     }
+
+    timings.totalMs = Date.now() - started;
+    // updateOne, not save: no extra "note:update" to the browser for bookkeeping
+    await Note.updateOne({ _id: note._id }, { $set: { timings } });
+    log.info(
+      { ...timings, transcriptSource: note.transcript.source, audioSeconds: note.duration },
+      "Job done",
+    );
   } catch (err) {
-    console.error(`Job ${note._id} failed:`, err.message);
+    log.warn({ err: err.message, stage: note.status, ms: Date.now() - started }, "Job failed");
     // Keep the note, marked as failed, so the user can see what went wrong.
     // (save fails harmlessly if the note was deleted while processing)
     note.status = "failed";
@@ -145,7 +161,7 @@ async function transcribeMediaFile(note, inputPath, tempFiles) {
 
 // YouTube: use the video's captions if it has them (fast, free);
 // otherwise download the audio and transcribe it like an uploaded file.
-async function transcribeYoutube(note, tempFiles) {
+async function transcribeYoutube(note, tempFiles, log) {
   await setStage(note, "extracting", 5);
   const info = await getVideoInfo(note.sourceUrl);
   if (info.duration > env.maxYoutubeMinutes * 60) {
@@ -170,7 +186,7 @@ async function transcribeYoutube(note, tempFiles) {
         return;
       }
     } catch (err) {
-      console.warn(`Captions failed for ${note.sourceUrl}, using audio instead:`, err.message);
+      log.warn({ err: err.message }, "Captions failed, using the audio instead");
     }
   }
 

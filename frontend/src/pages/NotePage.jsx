@@ -112,9 +112,7 @@ function NotePage() {
   }
 
   async function saveNotes({ summary, markdown }) {
-    const updated = await updateNote(id, {
-      notes: { ...note.notes, summary, markdown },
-    });
+    const updated = await updateNote(id, { notes: { summary, markdown } });
     setNote(updated);
     setEditing(null);
   }

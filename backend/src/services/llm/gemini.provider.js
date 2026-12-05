@@ -3,6 +3,7 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { StudyNotesSchema, SYSTEM_PROMPT, buildUserMessage } from "./studyNotes.js";
+import { logger } from "../../utils/logger.js";
 
 // Free-tier models, best first. If one is overloaded or out of quota, try the next.
 // LLM_MODEL in .env (if set) is tried first.
@@ -38,7 +39,7 @@ export async function generateWithGemini({ title, transcript }) {
     } catch (err) {
       lastError = err;
       if (err instanceof GeminiApiError && TRY_NEXT_MODEL_ON.includes(err.status)) {
-        console.warn(`Gemini ${model} unavailable (${err.status}), trying next model`);
+        logger.warn({ model, status: err.status }, "Gemini model unavailable, trying the next one");
         continue;
       }
       break; // other errors won't be fixed by another model

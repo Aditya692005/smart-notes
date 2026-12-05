@@ -55,6 +55,9 @@ describe("transcribeWithDeepgram", () => {
       Authorization: "Token test-deepgram-key",
       "Content-Type": "audio/mpeg",
     });
+    // The file is sent as a disk-backed Blob (streamed), not read into memory first
+    expect(options.body).toBeInstanceOf(Blob);
+    await expect(options.body.text()).resolves.toBe("fake mp3 bytes");
   });
 
   it("returns an empty transcript when nothing was said", async () => {

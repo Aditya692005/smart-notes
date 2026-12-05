@@ -10,13 +10,16 @@ Turn lectures and meetings into study notes. Upload audio or video, paste a YouT
 - **Outputs:** transcript with timestamps, structured notes, mindmap; edit notes and mindmap; export to Markdown, PDF (print) and SVG
 - **Background processing** with live progress, resumes after a server restart
 - **Accounts:** each user sees only their own notes
+- **Search and paging:** title search and source filter on the server, cursor-based "Load more"
+- **Abuse protection:** per-user daily job limit (TTL-indexed usage log, race-safe), burst rate limits, one live recording per user, capped socket message size, validated edits
+- **Operations:** structured JSON logs (pino) with request ids, per-step job timings saved on each note, security headers (helmet)
 
 ## Tech stack
 
 | Part | Technology |
 |---|---|
 | Frontend | React (Vite), React Router, Bootstrap, Socket.IO client, react-markdown, markmap |
-| Backend | Node.js, Express, Mongoose, Socket.IO, multer |
+| Backend | Node.js, Express, Mongoose, Socket.IO, multer, Zod, pino, helmet |
 | Database / queue | MongoDB Atlas (notes with status `queued` are the job queue) |
 | Speech-to-text | Deepgram (files and live streaming) |
 | AI notes | Google Gemini (free tier, with model fallback) |

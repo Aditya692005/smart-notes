@@ -4,6 +4,7 @@ import { User } from "../models/User.js";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { signToken } from "../utils/token.js";
+import { validate } from "../utils/validate.js";
 
 const email = z
   .string({ error: "Email is required" })
@@ -29,15 +30,9 @@ const LoginSchema = z.object({
 // as a wrong password (no hint about which emails have accounts)
 const DUMMY_HASH = await bcrypt.hash("not-a-real-password", 12);
 
-function parseBody(schema, body) {
-  const result = schema.safeParse(body ?? {});
-  if (!result.success) throw new ApiError(400, result.error.issues[0].message);
-  return result.data;
-}
-
 // POST /api/auth/register  { name, email, password }
 export async function register(req, res) {
-  const { name, email, password } = parseBody(RegisterSchema, req.body);
+  const { name, email, password } = validate(RegisterSchema, req.body);
   if (await User.exists({ email })) {
     throw new ApiError(409, "An account with this email already exists");
   }
@@ -60,7 +55,7 @@ export async function register(req, res) {
 
 // POST /api/auth/login  { email, password }
 export async function login(req, res) {
-  const { email, password } = parseBody(LoginSchema, req.body);
+  const { email, password } = validate(LoginSchema, req.body);
   const user = await User.findOne({ email }).select("+passwordHash");
   const valid = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !valid) throw new ApiError(401, "Invalid email or password");

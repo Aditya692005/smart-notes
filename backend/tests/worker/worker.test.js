@@ -50,10 +50,6 @@ beforeAll(() => fs.mkdir(env.uploadDir, { recursive: true }));
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  // Keep the test output readable (the worker logs failures on purpose)
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "log").mockImplementation(() => {});
 
   // Default fakes: FFmpeg writes a small file, the AI services succeed
   toSpeechAudio.mockImplementation(async (input) => {
@@ -146,6 +142,16 @@ describe("uploaded files", () => {
     expect(toSpeechAudio).toHaveBeenCalledWith(filePath);
     expect(transcribe).toHaveBeenCalledWith(`${filePath}.speech.mp3`);
     expect(generateStudyNotes).toHaveBeenCalledWith({ title: "Lecture", transcript: TRANSCRIPT.text });
+
+    // How long each step took is saved for later analysis
+    const { timings } = await vi.waitFor(async () => {
+      const saved = await Note.findById(queued._id);
+      expect(saved.timings?.totalMs).toBeTypeOf("number");
+      return saved;
+    });
+    expect(timings.transcriptMs).toBeGreaterThanOrEqual(0);
+    expect(timings.notesMs).toBeGreaterThanOrEqual(0);
+    expect(timings.totalMs).toBeGreaterThanOrEqual(timings.transcriptMs + timings.notesMs);
     await removed(filePath);
     await removed(`${filePath}.speech.mp3`);
   });
