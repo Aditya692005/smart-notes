@@ -11,6 +11,16 @@ export const authLimiter = rateLimit({
   message: { message: "Too many attempts, please try again in a few minutes" },
 });
 
+// "Try the demo" creates an account without signing up: 5 per hour per IP address
+export const demoLimiter = rateLimit({
+  windowMs: 60 * MINUTE,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipFailedRequests: true, // only accounts actually made count
+  message: { message: "Too many demo accounts from this network. Please try again later." },
+});
+
 // Short-term brake on uploads, YouTube links and regenerations, per logged-in user
 // (use after requireAuth). The daily limit (quota.service.js) caps the total; this
 // stops bursts, e.g. a script sending 100 MB uploads in a loop.

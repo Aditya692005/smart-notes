@@ -5,6 +5,8 @@ import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { signToken } from "../utils/token.js";
 import { validate } from "../utils/validate.js";
+import { env } from "../config/env.js";
+import { createDemoAccount } from "../services/demo/demo.service.js";
 
 const email = z
   .string({ error: "Email is required" })
@@ -61,6 +63,13 @@ export async function login(req, res) {
   if (!user || !valid) throw new ApiError(401, "Invalid email or password");
 
   res.json({ token: signToken(user._id), user });
+}
+
+// POST /api/auth/demo -> a temporary account with sample notes, no sign-up needed.
+// The login lasts as long as the account.
+export async function startDemo(req, res) {
+  const user = await createDemoAccount();
+  res.status(201).json({ token: signToken(user._id, `${env.demoHours}h`), user });
 }
 
 // GET /api/auth/me -> the logged-in user

@@ -12,6 +12,7 @@ import { attachSockets } from "../../src/sockets/index.js";
 import { MAX_CHUNK_BYTES, stopAllRecordings } from "../../src/sockets/live.socket.js";
 import { startNoteUpdates } from "../../src/events/noteUpdates.js";
 import { Note } from "../../src/models/Note.js";
+import { User } from "../../src/models/User.js";
 import { Usage } from "../../src/models/Usage.js";
 import { openLiveTranscription } from "../../src/services/stt/deepgram.live.js";
 import { useTestDb } from "../helpers/db.js";
@@ -79,6 +80,13 @@ const nextEvent = (client, event) => new Promise((resolve) => client.once(event,
 describe("connecting", () => {
   it("is refused without a valid login token", async () => {
     await expect(connect(null)).rejects.toThrow("Unauthorized");
+  });
+
+  it("is refused for a demo account that ran out", async () => {
+    const demo = await createUser({ demoExpiresAt: new Date(Date.now() + 60_000) });
+    await expect(connect(demo)).resolves.toBeTruthy();
+    await User.updateOne({ _id: demo.user._id }, { demoExpiresAt: new Date(Date.now() - 1000) });
+    await expect(connect(demo)).rejects.toThrow("Unauthorized");
   });
 });
 

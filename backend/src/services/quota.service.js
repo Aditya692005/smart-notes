@@ -1,18 +1,24 @@
 import { env } from "../config/env.js";
 import { Usage } from "../models/Usage.js";
+import { User } from "../models/User.js";
 import { ApiError } from "../utils/ApiError.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Separate daily allowances: recordings (speech-to-text + notes) and questions
+// Separate daily allowances: recordings (speech-to-text + notes) and questions.
+// Demo accounts (no sign-up needed) get smaller ones.
 const QUOTAS = {
   // Flashcard generation is an AI job too, so it shares the recordings allowance
   job: {
     actions: ["upload", "youtube", "live", "regenerate", "flashcards"],
-    limit: () => env.dailyJobLimit,
+    limit: (demo) => (demo ? env.demoDailyJobLimit : env.dailyJobLimit),
     unit: "recordings and AI jobs",
   },
-  ask: { actions: ["ask"], limit: () => env.dailyAskLimit, unit: "questions" },
+  ask: {
+    actions: ["ask"],
+    limit: (demo) => (demo ? env.demoDailyAskLimit : env.dailyAskLimit),
+    unit: "questions",
+  },
 };
 
 // Records one job for the user, or throws a 429 if they've used up today's limit.
@@ -35,14 +41,20 @@ async function useDaily(quota, userId, action) {
   const event = await Usage.create({ user: userId, action });
   const since = new Date(Date.now() - DAY_MS);
   const inQuota = { user: userId, action: { $in: quota.actions }, createdAt: { $gt: since } };
-  const used = await Usage.countDocuments(inQuota);
-  const limit = quota.limit();
+  const [used, demo] = await Promise.all([
+    Usage.countDocuments(inQuota),
+    User.exists({ _id: userId, demoExpiresAt: { $exists: true } }),
+  ]);
+  const limit = quota.limit(Boolean(demo));
   if (used <= limit) return;
 
   await Usage.deleteOne({ _id: event._id });
   // The oldest use of the last 24 hours is the next one to expire
   const oldest = await Usage.findOne(inQuota).sort({ createdAt: 1 });
   const waitMs = oldest ? oldest.createdAt.getTime() + DAY_MS - Date.now() : DAY_MS;
+  if (demo) {
+    throw new ApiError(429, `The demo allows ${limit} ${quota.unit}. Create an account to make more.`);
+  }
   throw new ApiError(
     429,
     `Daily limit reached (${limit} ${quota.unit} per 24 hours). Try again in ${formatWait(waitMs)}.`,

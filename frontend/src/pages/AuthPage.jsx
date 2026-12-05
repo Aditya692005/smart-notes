@@ -5,7 +5,7 @@ import { useAuth } from "../auth/authContext.js";
 // One page for both forms: mode="login" or mode="register"
 function AuthPage({ mode }) {
   const isRegister = mode === "register";
-  const { user, login, register } = useAuth();
+  const { user, login, register, tryDemo } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = location.state?.from || "/";
@@ -15,6 +15,8 @@ function AuthPage({ mode }) {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [demoStarting, setDemoStarting] = useState(false);
+  const [demoError, setDemoError] = useState("");
 
   if (user) return <Navigate to={returnTo} replace />;
 
@@ -29,6 +31,18 @@ function AuthPage({ mode }) {
     } catch (err) {
       setError(err.message);
       setSubmitting(false);
+    }
+  }
+
+  async function handleDemo() {
+    setDemoStarting(true);
+    setDemoError("");
+    try {
+      await tryDemo();
+      navigate("/", { replace: true });
+    } catch (err) {
+      setDemoError(err.message);
+      setDemoStarting(false);
     }
   }
 
@@ -91,6 +105,18 @@ function AuthPage({ mode }) {
               <>New here? <Link to="/register" state={location.state}>Create an account</Link></>
             )}
           </p>
+        </div>
+
+        <div className="card card-body mt-3">
+          <h3 className="h6 mb-1">Just looking?</h3>
+          <p className="small text-muted mb-2">
+            Try SmartNotes with a temporary account that already has a lecture, a meeting and a
+            video in it, with notes, mindmaps and flashcards. No sign-up; it is deleted after 24 hours.
+          </p>
+          {demoError && <div className="alert alert-warning small py-2">{demoError}</div>}
+          <button className="btn btn-outline-primary" onClick={handleDemo} disabled={demoStarting}>
+            {demoStarting ? "Setting up your demo..." : "Try the demo"}
+          </button>
         </div>
       </div>
     </div>

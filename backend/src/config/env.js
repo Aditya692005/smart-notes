@@ -24,6 +24,14 @@ export const env = {
   // Questions to "Ask your notes" per user in any 24 hours (each costs two AI calls)
   dailyAskLimit: Number(process.env.DAILY_ASK_LIMIT) || 100,
 
+  // "Try the demo": a temporary account with sample notes, deleted after demoHours.
+  // Demo accounts get smaller daily limits, since anyone can make one without signing up.
+  demoEnabled: process.env.DEMO_ENABLED !== 'false',
+  demoHours: Number(process.env.DEMO_HOURS) || 24,
+  demoMaxAccounts: Number(process.env.DEMO_MAX_ACCOUNTS) || 100, // demo accounts alive at once
+  demoDailyJobLimit: Number(process.env.DEMO_DAILY_JOB_LIMIT) || 3,
+  demoDailyAskLimit: Number(process.env.DEMO_DAILY_ASK_LIMIT) || 20,
+
   // Login tokens
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',

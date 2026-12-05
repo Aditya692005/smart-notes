@@ -2,10 +2,61 @@
 
 [![CI](https://github.com/Aditya692005/smart-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditya692005/smart-notes/actions/workflows/ci.yml)
 
-Turn lectures and meetings into study notes. Upload audio or video, paste a YouTube link, or record live from your microphone; SmartNotes produces a timestamped transcript, AI-written notes (summary, key points, action items, keywords) and an interactive mindmap.
+**Turn lectures, meetings and YouTube videos into notes you can search, study and share.**
+
+Upload a recording, paste a YouTube link or record live from the microphone. SmartNotes writes a timestamped transcript, structured notes and a mindmap, makes flashcards for spaced repetition, and answers questions across all your recordings with citations that jump to the exact moment.
+
+<!-- LIVE DEMO: uncomment after deploying
+**Live demo: https://YOUR-APP.vercel.app** (click **Try the demo**: a temporary account with sample notes, no sign-up)
+-->
+
+<!-- SCREENSHOTS: uncomment once the images are in docs/screenshots/
+| Notes, with the video and a clickable transcript | Ask your notes, with citations |
+|---|---|
+| ![Note page](docs/screenshots/note.png) | ![Ask your notes](docs/screenshots/ask.png) |
+| **Mindmap** | **Flashcards with spaced repetition** |
+| ![Mindmap](docs/screenshots/mindmap.png) | ![Study session](docs/screenshots/study.png) |
+-->
+
+## Engineering highlights
+
+- **A job queue on MongoDB that survives crashes.** Workers claim jobs atomically and hold a renewed lease; if a worker dies, another takes the job over and continues from the last saved step. Every write is fenced by the lease token, so a stalled worker can't overwrite the new owner's work. Temporary failures are retried with exponential backoff and jitter, and deleting a note cancels its running requests through an AbortSignal.
+- **API and workers scale separately.** They only talk through the database: workers wake up from a change stream, browsers get progress over Socket.IO from another change stream, and deploys drain gracefully (the health check reports 503, unfinished jobs go back to the queue).
+- **Retrieval-augmented answers.** Hybrid retrieval (Atlas Vector Search over Gemini embeddings plus Atlas Search BM25) merged with Reciprocal Rank Fusion and always filtered by user. Answers cite numbered sources, and citations the model invents are removed. Unchanged pieces keep their embeddings, and a note's new index replaces the old one in a transaction.
+- **Hour-long recordings.** Map-reduce summarisation splits long transcripts into balanced parts at segment boundaries, writes each part's notes in parallel and combines them; an answer cut off by the model's output limit falls back to parts automatically.
+- **Study tools.** SM-2 spaced repetition with compare-and-set reviews (a double click can't grade a card twice), timestamps that drive an embedded YouTube player, and revocable share links that expose an allowlist of fields.
+- **Abuse protection.** Race-safe daily quotas per user, burst rate limits, validated input, and isolated demo accounts with smaller limits that delete themselves after 24 hours.
+- **Tested.** 329 backend tests run against an in-memory MongoDB replica set, with fakes for Deepgram, Gemini, FFmpeg and yt-dlp and all outside network calls blocked; 65 frontend tests; the key safeguards are mutation-tested; CI runs on every push.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  browser["Browser (React)"]
+  api["API process (Express, Socket.IO)"]
+  db[("MongoDB Atlas: notes queue, search chunks, vector and full-text indexes")]
+  worker["Worker processes"]
+  media["FFmpeg, yt-dlp"]
+  stt["Deepgram speech-to-text"]
+  llm["Gemini: notes, embeddings, answers"]
+
+  browser -->|"REST + JWT"| api
+  api -->|"Socket.IO: progress, live transcript"| browser
+  api -->|"insert queued note"| db
+  db -->|"change stream: note updates"| api
+  db -->|"change stream: new job"| worker
+  worker -->|"claim with lease, fenced saves"| db
+  worker --> media
+  worker --> stt
+  worker --> llm
+  api -->|"Ask: search, then answer"| llm
+```
+
+<!-- BENCHMARK: paste the output of `cd backend && npm run benchmark` here -->
 
 ## Features
 
+- **Try it without signing up:** "Try the demo" creates a private, temporary account with a sample lecture, meeting and video (notes, mindmaps, flashcards, named speakers), deleted after 24 hours
 - **Inputs:** audio/video upload, YouTube link (captions first, audio fallback), live microphone with real-time transcript
 - **Outputs:** transcript with timestamps, structured notes, mindmap; edit notes and mindmap; export to Markdown, PDF (print) and SVG
 - **Reliable background jobs:** MongoDB is the job queue. Jobs are claimed atomically and held under a renewed lease, so a crashed worker's job is taken over by another; fenced writes stop a worker that lost its lease from overwriting the new holder's work. Temporary failures (AI overloaded, network) are retried with exponential backoff and jitter; permanent ones fail at once. Deleting a note cancels its running requests (AbortSignal through Deepgram, Gemini, FFmpeg and yt-dlp).
@@ -170,14 +221,27 @@ npm run dev             # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && npm test     # API, worker pipeline and service tests
-cd frontend && npm test    # utility tests
+cd backend && npm test     # 329 tests: API, worker pipeline, sockets, search, services
+cd frontend && npm test    # 65 tests: utilities, and components rendered to HTML (no browser needed)
 ```
 
-Backend tests use an in-memory MongoDB replica set (mongodb-memory-server; change streams need a replica set), so they need no `.env`, no Atlas and no API keys; Deepgram, Gemini, FFmpeg and yt-dlp are replaced with fakes. The first run downloads a MongoDB binary (~100 MB). GitHub Actions runs both suites, plus the frontend lint and build, on every push and pull request.
+Backend tests use an in-memory MongoDB replica set (mongodb-memory-server; change streams need a replica set), so they need no `.env`, no Atlas and no API keys; Deepgram, Gemini, FFmpeg and yt-dlp are replaced with fakes, and any real outside request fails the test. The first run downloads a MongoDB binary (~100 MB). GitHub Actions runs both suites, plus the frontend lint and build, on every push and pull request.
+
+The safeguards (lease fencing, quotas, share-link access, flashcard review races, demo account clean-up and others) were also checked by mutation testing: each one was broken on purpose, and the tests failed every time.
+
+## Benchmark
+
+```bash
+cd backend
+npm run benchmark                # every finished job in the database in backend/.env
+npm run benchmark -- --days 30   # only the last 30 days
+```
+
+The worker saves how long each step of each job took (`note.timings`). The script only reads them and prints Markdown tables: per transcript source (YouTube captions, speech-to-text, live), the median and 90th-percentile processing time and the speed relative to the recording's length, plus single-call notes compared with map-reduce notes.
 
 ## Deployment
 
-- **Backend:** Docker image (`backend/Dockerfile`, includes FFmpeg and yt-dlp) on Render. Set the variables from `backend/.env.example` in the dashboard, plus `TRUST_PROXY=1` and `CLIENT_URL` = the frontend URL, and set the health check path to `/api/health`. The API runs the worker in the same process by default. To scale them separately, set `RUN_WORKER=false` on the API and run `npm run worker` (as many as you like) on the same machine or with a shared upload folder, since uploads wait on local disk until processed.
-- **Frontend:** Vercel, root directory `frontend`, with `VITE_API_URL` = the backend URL.
-- **Database:** MongoDB Atlas (any replica set works; change streams don't run on a standalone server); allow access from the backend host.
+- **Database:** MongoDB Atlas. Any replica set works (change streams don't run on a standalone server); the free M0 cluster is enough. Under **Network Access**, allow `0.0.0.0/0` if the backend host has no fixed IP address (Render's free plan doesn't).
+- **Backend:** the Docker image in `backend/Dockerfile` (includes FFmpeg and yt-dlp), e.g. a Render web service with root directory `backend`. Set the variables from `backend/.env.example`, plus `TRUST_PROXY=1` and `CLIENT_URL` = the frontend's URL, and set the health check path to `/api/health`. The API runs the worker in the same process by default. To scale them separately, set `RUN_WORKER=false` on the API and run `npm run worker` (as many as you like) on the same machine or with a shared upload folder, since uploads wait on local disk until processed.
+- **Frontend:** Vercel, root directory `frontend`, with `VITE_API_URL` = the backend's URL. `vercel.json` sends every path to the app, so share links and page reloads work.
+- **Demo accounts** are on by default; set `DEMO_ENABLED=false` to turn them off, or change their limits with the `DEMO_*` variables.

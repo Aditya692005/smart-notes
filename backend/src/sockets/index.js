@@ -21,7 +21,7 @@ export function attachSockets(httpServer) {
   io.use(async (socket, next) => {
     try {
       const userId = verifyToken(socket.handshake.auth?.token);
-      if (!(await User.exists({ _id: userId }))) throw new Error("No such user");
+      if (!(await User.isActive(userId))) throw new Error("No such user");
       socket.data.userId = userId;
       next();
     } catch {

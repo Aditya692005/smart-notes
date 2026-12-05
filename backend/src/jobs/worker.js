@@ -20,6 +20,7 @@ import { newLease, keepLeaseAlive } from "./lease.js";
 import { MAX_ATTEMPTS, isRetryable, retryDelayMs } from "./retry.js";
 import { startIndexer, stopIndexer, wakeIndexer } from "./indexer.js";
 import { needsReindex } from "../services/search/reindex.js";
+import { removeExpiredDemoAccounts } from "../services/demo/demo.service.js";
 
 // MongoDB is the queue: a note with status "queued" is a waiting job. Any number of
 // worker processes can share it:
@@ -31,6 +32,7 @@ import { needsReindex } from "../services/search/reindex.js";
 // - temporary failures (AI overloaded, network) are retried later with backoff
 const CONCURRENCY = 2; // jobs processed at the same time by this process
 const POLL_MS = 10_000; // safety net; finds expired leases and retries that are due
+const DEMO_CLEANUP_MS = 60 * 60_000; // demo accounts that ran out are deleted hourly
 const IN_PROGRESS = ["recording", "extracting", "transcribing", "summarizing"];
 
 // Wake up as soon as any process queues a job (an upload, a finished live recording,
@@ -53,6 +55,7 @@ let tickAgain = false;
 let stopping = false;
 let poller;
 let queueWatcher;
+let demoCleanup;
 
 export async function startWorker() {
   stopping = false;
@@ -61,10 +64,18 @@ export async function startWorker() {
     wakeWorker();
     wakeIndexer(); // e.g. notes edited through the API, possibly in another process
   }, POLL_MS);
+  demoCleanup = setInterval(cleanUpDemoAccounts, DEMO_CLEANUP_MS);
+  cleanUpDemoAccounts();
   await queueWatcher.ready.catch(() => {}); // if it fails, it retries; polling still works
   logger.info({ concurrency: CONCURRENCY }, "Worker started");
   wakeWorker(); // jobs waiting from before, and jobs whose worker died
   await startIndexer(); // notes that need (re)indexing for search, including ones from before
+}
+
+function cleanUpDemoAccounts() {
+  removeExpiredDemoAccounts()
+    .then((accounts) => accounts && logger.info({ accounts }, "Deleted demo accounts that ran out"))
+    .catch((err) => logger.warn({ err: err.message }, "Could not delete old demo accounts"));
 }
 
 // Starts waiting jobs if there is room. Safe to call any number of times.
@@ -128,6 +139,7 @@ function startJob(note) {
 export async function stopWorker({ graceMs = env.shutdownGraceMs } = {}) {
   stopping = true;
   clearInterval(poller);
+  clearInterval(demoCleanup);
   await queueWatcher?.close();
   const indexerStopped = stopIndexer({ graceMs: Math.min(5000, graceMs) });
 

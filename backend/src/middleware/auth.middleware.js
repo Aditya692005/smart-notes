@@ -9,7 +9,8 @@ export async function requireAuth(req, res, next) {
   if (scheme !== "Bearer" || !token) throw new ApiError(401, "Please log in");
 
   const userId = verifyToken(token);
-  if (!(await User.exists({ _id: userId }))) {
+  // (a demo account that ran out counts as gone, even before it is deleted)
+  if (!(await User.isActive(userId))) {
     throw new ApiError(401, "This account no longer exists");
   }
 

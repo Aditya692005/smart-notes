@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AuthContext } from "./authContext.js";
-import { fetchMe, loginUser, registerUser } from "../api/auth.api.js";
+import { fetchMe, loginUser, registerUser, startDemo } from "../api/auth.api.js";
 import { getToken, setToken, clearToken } from "../api/token.js";
 import { socket } from "../api/socket.js";
 
@@ -57,6 +57,11 @@ function AuthProvider({ children }) {
       },
       async register(name, email, password) {
         const { token, user } = await registerUser({ name, email, password });
+        setToken(token);
+        setUser(user);
+      },
+      async tryDemo() {
+        const { token, user } = await startDemo();
         setToken(token);
         setUser(user);
       },

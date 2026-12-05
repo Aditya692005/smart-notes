@@ -3,8 +3,9 @@ import { env } from "../config/env.js";
 import { ApiError } from "./ApiError.js";
 
 // A signed token that proves "this request comes from user <id>"
-export function signToken(userId) {
-  return jwt.sign({ sub: String(userId) }, env.jwtSecret, { expiresIn: env.jwtExpiresIn });
+// expiresIn: e.g. "7d" or "24h" (default: JWT_EXPIRES_IN)
+export function signToken(userId, expiresIn = env.jwtExpiresIn) {
+  return jwt.sign({ sub: String(userId) }, env.jwtSecret, { expiresIn });
 }
 
 // Returns the user id inside a valid token, or throws a 401
