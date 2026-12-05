@@ -3,11 +3,9 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../src/app.js";
 import { Note } from "../../src/models/Note.js";
-import { wakeWorker } from "../../src/jobs/worker.js";
 import { useTestDb } from "../helpers/db.js";
 import { createUser } from "../helpers/factories.js";
 
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 useTestDb();
 
@@ -40,7 +38,6 @@ describe("POST /api/upload/file", () => {
     expect(res.status).toBe(202);
     expect(res.body).toMatchObject({ title: "DBMS Lecture", sourceType: "audio", status: "queued" });
     expect(res.body.filePath).toBeUndefined(); // server path never sent to the browser
-    expect(wakeWorker).toHaveBeenCalledOnce();
 
     // The file is on disk, under a random name, waiting for the worker
     const note = await Note.findById(res.body._id).select("+filePath");
@@ -110,7 +107,6 @@ describe("POST /api/upload/youtube", () => {
       title: "YouTube video", // replaced by the real title once the worker looks it up
       status: "queued",
     });
-    expect(wakeWorker).toHaveBeenCalledOnce();
   });
 
   it("rejects a link that isn't a YouTube video", async () => {
@@ -119,6 +115,6 @@ describe("POST /api/upload/youtube", () => {
       .set("Authorization", alice.auth)
       .send({ url: "https://example.com/video" });
     expect(res.status).toBe(400);
-    expect(wakeWorker).not.toHaveBeenCalled();
+    expect(await Note.countDocuments()).toBe(0);
   });
 });

@@ -6,7 +6,6 @@ import { Note } from "../../src/models/Note.js";
 import { useTestDb } from "../helpers/db.js";
 import { createUser } from "../helpers/factories.js";
 
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 useTestDb();
 

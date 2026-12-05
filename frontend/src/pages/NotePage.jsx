@@ -13,7 +13,8 @@ import {
   safeFileName,
 } from "../utils/exportNote.js";
 import { formatTime } from "../utils/formatTime.js";
-import { STATUS_LABELS, isProcessing } from "../utils/status.js";
+import { STATUS_LABELS, isProcessing, isWaitingToRetry } from "../utils/status.js";
+import { mergeNoteUpdate } from "../utils/noteUpdates.js";
 
 // Loaded only when the Mindmap tab is opened (the drawing library is large)
 const MindmapView = lazy(() => import("../components/MindmapView.jsx"));
@@ -71,7 +72,7 @@ function NotePage() {
       if (update.status === "done" || update.status === "failed") {
         reloadNote(); // fetch the finished transcript / notes / mindmap
       } else {
-        setNote((prev) => (prev ? { ...prev, ...update } : prev));
+        setNote((prev) => (prev ? mergeNoteUpdate(prev, update) : prev));
       }
     }
 
@@ -186,6 +187,12 @@ function NotePage() {
         {processing && (
           <div className="card card-body mt-3">
             <ProgressStatus status={note.status} progress={note.progress} />
+            {isWaitingToRetry(note) && (
+              <p className="small text-warning-emphasis mt-2 mb-0">
+                A temporary problem interrupted processing ({note.error}). It will be retried
+                automatically at {new Date(note.runAfter).toLocaleTimeString()}.
+              </p>
+            )}
             <p className="small text-muted mt-2 mb-0">
               {note.status === "recording"
                 ? "This note is being recorded live. Notes are written when the recording stops."

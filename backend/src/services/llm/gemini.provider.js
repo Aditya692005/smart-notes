@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { OutputTooLongError } from "./errors.js";
 import { logger } from "../../utils/logger.js";
+import { isNetworkError } from "../../utils/networkError.js";
 
 // Free-tier models, best first. If one is overloaded or out of quota, try the next.
 // LLM_MODEL in .env (if set) is tried first.
@@ -37,7 +38,8 @@ function getClient() {
 }
 
 // Ask Gemini for JSON in the shape of `schema` (a Zod schema) and return the checked answer.
-// request: { system, prompt, schema, maxOutputTokens? }  (the limit includes the model's thinking)
+// request: { system, prompt, schema, maxOutputTokens?, signal? }
+// (maxOutputTokens includes the model's thinking; signal cancels the request)
 export async function generateJsonWithGemini(request) {
   const models = [...new Set([env.llmModel, ...DEFAULT_MODELS].filter(Boolean))];
   let lastError;
@@ -47,6 +49,7 @@ export async function generateJsonWithGemini(request) {
       return await generateWithModel(model, request);
     } catch (err) {
       lastError = err;
+      if (request.signal?.aborted) throw err; // cancelled: don't try other models
       if (err instanceof GeminiApiError && TRY_NEXT_MODEL_ON.includes(err.status)) {
         logger.warn({ model, status: err.status }, "Gemini model unavailable, trying the next one");
         continue;
@@ -57,7 +60,7 @@ export async function generateJsonWithGemini(request) {
   throw toApiError(lastError);
 }
 
-async function generateWithModel(model, { system, prompt, schema, maxOutputTokens = 16384 }) {
+async function generateWithModel(model, { system, prompt, schema, maxOutputTokens = 16384, signal }) {
   const response = await getClient().models.generateContent({
     model,
     contents: prompt,
@@ -66,6 +69,7 @@ async function generateWithModel(model, { system, prompt, schema, maxOutputToken
       responseMimeType: "application/json",
       responseJsonSchema: toResponseSchema(schema),
       maxOutputTokens,
+      abortSignal: signal,
     },
   });
 
@@ -84,7 +88,8 @@ async function generateWithModel(model, { system, prompt, schema, maxOutputToken
   try {
     return schema.parse(JSON.parse(response.text ?? ""));
   } catch {
-    throw new ApiError(502, "The AI returned notes in an unexpected format");
+    // Models are random: asking again usually gives a well-formed answer
+    throw new ApiError(502, "The AI returned notes in an unexpected format", { retryable: true });
   }
 }
 
@@ -102,5 +107,5 @@ function toApiError(err) {
     }
     return new ApiError(502, `AI service error (${err.status}): ${err.message}`);
   }
-  return new ApiError(502, `AI notes failed: ${err.message}`);
+  return new ApiError(502, `AI notes failed: ${err.message}`, { retryable: isNetworkError(err) });
 }

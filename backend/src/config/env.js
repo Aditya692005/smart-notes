@@ -45,4 +45,15 @@ export const env = {
   llmProvider: process.env.LLM_PROVIDER || 'gemini',
   llmModel: process.env.LLM_MODEL, // optional; tried before the provider's default models
   geminiApiKey: process.env.GEMINI_API_KEY,
+
+  // Background worker
+  // RUN_WORKER=false: this process only serves the API (run `npm run worker` separately)
+  runWorker: process.env.RUN_WORKER !== 'false',
+  // A running job holds a lease for this long and renews it while it works; if the
+  // process dies, the lease runs out and another worker takes the job over
+  jobLeaseMs: Number(process.env.JOB_LEASE_MS) || 60_000,
+  // On shutdown (e.g. a deploy), how long running jobs get to finish before they are
+  // handed back to the queue. With the steps after it, shutdown stays under 30 s,
+  // which is how long Render waits before force-stopping an instance.
+  shutdownGraceMs: Number(process.env.SHUTDOWN_GRACE_MS) || 20_000,
 };

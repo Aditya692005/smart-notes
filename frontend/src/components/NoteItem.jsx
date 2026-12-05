@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import ProgressStatus from "./ProgressStatus.jsx";
-import { STATUS_LABELS, isProcessing } from "../utils/status.js";
+import { STATUS_LABELS, isProcessing, isWaitingToRetry } from "../utils/status.js";
 
 const statusColors = {
   done: "bg-success",
@@ -19,7 +19,7 @@ function NoteItem({ note, onDelete }) {
         </h3>
         <div>
           <span className={`badge ${statusClass} me-2`}>
-            {STATUS_LABELS[note.status] || note.status}
+            {isWaitingToRetry(note) ? "Retrying soon" : STATUS_LABELS[note.status] || note.status}
           </span>
           <button
             className="btn btn-sm btn-outline-danger"

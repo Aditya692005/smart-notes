@@ -3,7 +3,6 @@ import path from "node:path";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { getMediaKind } from "../middleware/upload.middleware.js";
-import { wakeWorker } from "../jobs/worker.js";
 import { parseYoutubeUrl, YOUTUBE_DEFAULT_TITLE } from "../services/youtube.service.js";
 import { useDailyJob } from "../services/quota.service.js";
 
@@ -33,7 +32,7 @@ export async function uploadFile(req, res) {
     throw err;
   }
 
-  wakeWorker();
+  // No need to call the worker: it follows the database and sees the queued note
   res.status(202).json(note); // 202 Accepted: "received, working on it"
 }
 
@@ -53,6 +52,6 @@ export async function uploadYoutube(req, res) {
     progress: 0,
   });
 
-  wakeWorker();
+  // No need to call the worker: it follows the database and sees the queued note
   res.status(202).json(note);
 }

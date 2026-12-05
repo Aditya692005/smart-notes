@@ -1,20 +1,25 @@
 import http from "node:http";
 import { io as connectClient } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Short leases: the recording's transcript is saved (and its lease renewed) every 250 ms
+vi.hoisted(() => {
+  process.env.JOB_LEASE_MS = "1000";
+});
+
 import app from "../../src/app.js";
 import { attachSockets } from "../../src/sockets/index.js";
-import { MAX_CHUNK_BYTES } from "../../src/sockets/live.socket.js";
+import { MAX_CHUNK_BYTES, stopAllRecordings } from "../../src/sockets/live.socket.js";
+import { startNoteUpdates } from "../../src/events/noteUpdates.js";
 import { Note } from "../../src/models/Note.js";
 import { Usage } from "../../src/models/Usage.js";
 import { openLiveTranscription } from "../../src/services/stt/deepgram.live.js";
-import { wakeWorker } from "../../src/jobs/worker.js";
 import { useTestDb } from "../helpers/db.js";
 import { createUser } from "../helpers/factories.js";
 
 // A real Socket.IO server and client talk to each other; only Deepgram's live stream
 // is a fake, which the tests drive by calling its onResult like Deepgram would.
 vi.mock("../../src/services/stt/deepgram.live.js", () => ({ openLiveTranscription: vi.fn() }));
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 useTestDb();
 
@@ -22,6 +27,7 @@ let server;
 let io;
 let url;
 let deepgram; // the latest fake live stream
+let noteUpdates;
 const clients = [];
 
 beforeAll(async () => {
@@ -29,9 +35,14 @@ beforeAll(async () => {
   io = attachSockets(server);
   await new Promise((resolve) => server.listen(0, resolve)); // any free port
   url = `http://localhost:${server.address().port}`;
+  noteUpdates = startNoteUpdates(); // "note:update" comes from the database's change stream
+  await noteUpdates.ready;
 });
 
-afterAll(() => new Promise((resolve) => io.close(resolve)));
+afterAll(async () => {
+  await noteUpdates.close();
+  await new Promise((resolve) => io.close(resolve));
+});
 
 let alice;
 beforeEach(async () => {
@@ -97,7 +108,8 @@ describe("a live recording", () => {
     expect(note.status).toBe("queued");
     expect(note.transcript.text).toBe("Hello class");
     expect(note.transcript.segments[0]).toMatchObject({ start: 0, end: 1.2, text: "Hello class" });
-    expect(wakeWorker).toHaveBeenCalled();
+    // Queued for the worker, and no longer held by the recording
+    expect((await Note.findById(started.noteId).select("+lease")).lease).toBeUndefined();
   });
 
   it("marks the note failed when nothing was said", async () => {
@@ -108,7 +120,6 @@ describe("a live recording", () => {
     const note = await Note.findById(noteId);
     expect(note.status).toBe("failed");
     expect(note.error).toMatch(/No speech/);
-    expect(wakeWorker).not.toHaveBeenCalled();
   });
 
   it("keeps what was said when the tab closes mid-recording", async () => {
@@ -187,5 +198,87 @@ describe("limits", () => {
     expect(res.error).toMatch(/DEEPGRAM_API_KEY/);
     expect(await Note.countDocuments()).toBe(0);
     expect((await emit(client, "live:start", {})).noteId).toBeDefined(); // not stuck
+  });
+});
+
+describe("note updates", () => {
+  it("reach the owner's browsers whichever process saved the change, and nobody else's", async () => {
+    const bob = await createUser();
+    const aliceTab = await connect(alice);
+    const bobTab = await connect(bob);
+    const bobSaw = [];
+    bobTab.on("note:update", (update) => bobSaw.push(update));
+    const note = await Note.create({ user: alice.user._id, title: "Lecture", sourceType: "audio", status: "queued" });
+
+    // Saved directly in the database, as a worker in another process would
+    const received = nextEvent(aliceTab, "note:update");
+    await Note.updateOne({ _id: note._id }, { $set: { status: "transcribing", progress: 35 } });
+
+    // (the first update may be the new note itself)
+    let update = await received;
+    if (update.status === "queued") update = await nextEvent(aliceTab, "note:update");
+    expect(update).toEqual({ _id: String(note._id), status: "transcribing", progress: 35 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(bobSaw).toEqual([]);
+  });
+});
+
+describe("recordings and server restarts", () => {
+  it("hold a lease that is renewed with every transcript save while recording", async () => {
+    const client = await connect();
+    const { noteId } = await emit(client, "live:start", {});
+    const { lease: first } = await Note.findById(noteId).select("+lease");
+    deepgram.onResult({ text: "Saved soon", isFinal: true, start: 0, end: 1 });
+
+    await vi.waitFor(async () => {
+      const note = await Note.findById(noteId).select("+lease");
+      expect(note.transcript.text).toBe("Saved soon");
+      expect(note.lease.expiresAt.getTime()).toBeGreaterThan(first.expiresAt.getTime());
+    });
+  });
+
+  it("stop when the note is deleted while recording", async () => {
+    const client = await connect();
+    const { noteId } = await emit(client, "live:start", {});
+    const stopped = nextEvent(client, "live:error");
+
+    await Note.deleteOne({ _id: noteId });
+
+    expect((await stopped).message).toMatch(/deleted/);
+    await vi.waitFor(() => expect(deepgram.finish).toHaveBeenCalled());
+    // and, once that has finished, the user can record again
+    await vi.waitFor(async () => expect((await emit(client, "live:start", {})).noteId).toBeDefined());
+  });
+
+  it("don't overwrite a recording a worker already took over (this server was presumed dead)", async () => {
+    const client = await connect();
+    const { noteId } = await emit(client, "live:start", {});
+    // This server missed renewals; a worker finished the note from what was saved
+    await Note.updateOne(
+      { _id: noteId },
+      { $set: { status: "done", "lease.token": "worker-lease", "transcript.text": "Saved part" } },
+    );
+    deepgram.onResult({ text: "Late words", isFinal: true, start: 0, end: 1 });
+
+    await emit(client, "live:stop");
+
+    const note = await Note.findById(noteId);
+    expect(note.status).toBe("done");
+    expect(note.transcript.text).toBe("Saved part");
+  });
+
+  it("are stopped and saved on shutdown, with the notes still to be written", async () => {
+    const client = await connect();
+    const { noteId } = await emit(client, "live:start", {});
+    deepgram.onResult({ text: "Before the deploy", isFinal: true, start: 0, end: 2 });
+    const told = nextEvent(client, "live:error");
+
+    await stopAllRecordings();
+
+    expect((await told).message).toMatch(/restarting/);
+    const note = await Note.findById(noteId).select("+lease");
+    expect(note.status).toBe("queued"); // the worker (here or on the new server) writes the notes
+    expect(note.transcript.text).toBe("Before the deploy");
+    expect(note.lease).toBeUndefined();
   });
 });

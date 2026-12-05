@@ -73,4 +73,22 @@ describe("transcribeWithDeepgram", () => {
       message: "Speech-to-text failed (401): Invalid credentials.",
     });
   });
+
+  it.each([
+    [503, true],
+    [429, true],
+    [500, true],
+    [400, false],
+    [401, false],
+  ])("marks a %s from Deepgram as worth retrying: %s", async (status, retryable) => {
+    fetchMock.mockResolvedValue(reply(status, { err_msg: "nope" }));
+    await expect(transcribeWithDeepgram(audioPath)).rejects.toMatchObject({ statusCode: 502, retryable });
+  });
+
+  it("passes the cancel signal to the request", async () => {
+    fetchMock.mockResolvedValue(reply(200, { results: {} }));
+    const controller = new AbortController();
+    await transcribeWithDeepgram(audioPath, { signal: controller.signal });
+    expect(fetchMock.mock.calls[0][1].signal).toBe(controller.signal);
+  });
 });

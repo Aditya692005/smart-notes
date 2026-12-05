@@ -4,7 +4,6 @@ import { z } from "zod";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/ApiError.js";
 import { validate } from "../utils/validate.js";
-import { wakeWorker } from "../jobs/worker.js";
 import { useDailyJob } from "../services/quota.service.js";
 
 // Every query is limited to the logged-in user's notes (req.userId, set by requireAuth).
@@ -138,12 +137,13 @@ export async function generateNotes(req, res) {
   }
   await useDailyJob(req.userId, "regenerate");
 
-  // The worker sees the transcript is there and only runs the notes step
+  // A new job: the worker sees the transcript is there and only runs the notes step
   note.status = "queued";
   note.progress = 0;
   note.error = undefined;
+  note.attempts = 0;
+  note.runAfter = undefined;
   await note.save();
-  wakeWorker();
   res.status(202).json(note);
 }
 

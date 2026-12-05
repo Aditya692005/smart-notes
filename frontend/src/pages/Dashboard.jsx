@@ -4,6 +4,7 @@ import { getNotes, deleteNote } from "../api/notes.api.js";
 import { socket } from "../api/socket.js";
 import NoteItem from "../components/NoteItem.jsx";
 import NewNotePanel from "../components/NewNotePanel.jsx";
+import { applyNoteUpdate } from "../utils/noteUpdates.js";
 
 const SOURCE_FILTERS = [
   { id: "all", label: "All sources" },
@@ -65,12 +66,7 @@ function Dashboard() {
   // Live updates: change the matching note in the list (or add a new one at the top)
   useEffect(() => {
     function handleUpdate(update) {
-      setNotes((prev) => {
-        if (prev.some((note) => note._id === update._id)) {
-          return prev.map((note) => (note._id === update._id ? { ...note, ...update } : note));
-        }
-        return matchesFilters(update, query, sourceFilter) ? [update, ...prev] : prev;
-      });
+      setNotes((prev) => applyNoteUpdate(prev, update, (note) => matchesFilters(note, query, sourceFilter)));
     }
     // After the connection drops and comes back, reload in case we missed updates
     function handleReconnect() {

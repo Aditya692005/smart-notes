@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { publishNoteUpdate } from "../events/noteEvents.js";
 
 const segmentSchema = new mongoose.Schema(
   {
@@ -36,7 +35,16 @@ const noteSchema = new mongoose.Schema(
       default: "queued",
     },
     progress: { type: Number, default: 0 },
-    error: String,
+    error: String, // why it failed; while waiting to be retried, why the last try failed
+
+    // Background job bookkeeping (see jobs/worker.js)
+    attempts: { type: Number, default: 0 }, // tries so far of the current job
+    runAfter: Date, // a retry waits in the queue until this time
+    // Held by the process working on the note (or recording it) while it does
+    lease: {
+      type: new mongoose.Schema({ owner: String, token: String, expiresAt: Date }, { _id: false }),
+      select: false,
+    },
 
     // Uploaded file waiting to be processed (internal: never sent to clients)
     filePath: { type: String, select: false },
@@ -73,6 +81,7 @@ const noteSchema = new mongoose.Schema(
     toJSON: {
       transform: (doc, ret) => {
         delete ret.filePath;
+        delete ret.lease;
         return ret;
       },
     },
@@ -82,7 +91,11 @@ const noteSchema = new mongoose.Schema(
 // The notes list: one user's notes, newest first (also used for paging)
 noteSchema.index({ user: 1, createdAt: -1, _id: -1 });
 
-// Every save (status/progress changes included) is announced for live updates
-noteSchema.post("save", (doc) => publishNoteUpdate(doc));
+// The worker's queries: queued jobs that are due, and running jobs whose lease ran out
+noteSchema.index({ status: 1, runAfter: 1 });
+noteSchema.index({ status: 1, "lease.expiresAt": 1 });
+
+// Live updates to browsers come from a MongoDB change stream (events/noteUpdates.js),
+// so they work whichever process saved the note.
 
 export const Note = mongoose.model("Note", noteSchema);

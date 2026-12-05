@@ -5,14 +5,15 @@ const NOTES_END = 98; // ...and the most it shows before the notes are saved
 
 // Generate notes + mindmap for a saved note that already has a transcript, and save them.
 // Returns { parts }: how many pieces the transcript was split into (1 = one AI call).
-export async function addNotesToNote(note, log) {
+// options: { log, signal } (signal: AbortSignal that cancels the AI calls)
+export async function addNotesToNote(note, { log, signal } = {}) {
   note.status = "summarizing";
   note.progress = NOTES_START;
   note.error = undefined;
   await note.save();
 
   // Long recordings report each finished part. Saves run one after another (a
-  // document can't be saved twice at once), and every save updates the browser.
+  // document can't be saved twice at once), and the browser sees each one.
   let saving = Promise.resolve();
   const onProgress = ({ done, total }) => {
     const progress = Math.round(NOTES_START + ((NOTES_END - NOTES_START) * done) / total);
@@ -30,6 +31,7 @@ export async function addNotesToNote(note, log) {
     segments: note.transcript.segments ?? [],
     onProgress,
     log,
+    signal,
   });
   await saving;
 

@@ -132,4 +132,21 @@ describe("generateJsonWithGemini", () => {
     generateContent.mockResolvedValue({ promptFeedback: { blockReason: "SAFETY" } });
     await expect(generateJsonWithGemini(input)).rejects.toMatchObject({ statusCode: 422 });
   });
+
+  it("marks a badly formatted answer as worth retrying (models are random)", async () => {
+    generateContent.mockResolvedValue(ok({ summary: "only a summary" }));
+    await expect(generateJsonWithGemini(input)).rejects.toMatchObject({ retryable: true });
+  });
+
+  it("stops at once when cancelled, without trying other models", async () => {
+    const controller = new AbortController();
+    generateContent.mockImplementation(async ({ config }) => {
+      expect(config.abortSignal).toBe(controller.signal);
+      controller.abort();
+      throw new GeminiError(503); // what an aborted request looks like to the fallback loop
+    });
+
+    await expect(generateJsonWithGemini({ ...input, signal: controller.signal })).rejects.toBeDefined();
+    expect(generateContent).toHaveBeenCalledOnce();
+  });
 });

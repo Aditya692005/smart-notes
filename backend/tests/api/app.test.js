@@ -2,7 +2,6 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import app from "../../src/app.js";
 
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 describe("every response", () => {
   it("carries the standard security headers (helmet)", async () => {

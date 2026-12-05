@@ -1,12 +1,13 @@
 import { env } from "../config/env.js";
 import { Note } from "../models/Note.js";
 import { openLiveTranscription } from "../services/stt/deepgram.live.js";
-import { wakeWorker } from "../jobs/worker.js";
+import { newLease, renewLease, renewEveryMs } from "../jobs/lease.js";
 import { logger } from "../utils/logger.js";
 import { useDailyJob } from "../services/quota.service.js";
 
 const LANGUAGES = ["en", "multi"]; // English, or mixed languages (e.g. Hindi + English)
-const SAVE_EVERY_MS = 5000; // how often the growing transcript is saved while recording
+// How often the growing transcript is saved (and the recording's lease renewed)
+const SAVE_EVERY_MS = Math.min(5000, renewEveryMs());
 // The browser sends a chunk every 250 ms, a few KB each; much bigger means a misbehaving client
 export const MAX_CHUNK_BYTES = 64 * 1024;
 
@@ -14,6 +15,19 @@ export const MAX_CHUNK_BYTES = 64 * 1024;
 // (across all their tabs and devices). Checked and set without any await in between,
 // so two tabs pressing Start at the same moment can't both get through.
 const activeRecorders = new Set();
+
+// Every recording in progress on this server, to stop them all on shutdown
+const stoppers = new Set();
+
+// On shutdown (e.g. a deploy): stop every recording, keeping what was said. Each note is
+// queued as usual, so a worker writes its notes (here after the restart, or elsewhere).
+export async function stopAllRecordings() {
+  await Promise.allSettled(
+    [...stoppers].map((stop) =>
+      stop("The server is restarting. Your recording was stopped and saved; its notes will be written shortly."),
+    ),
+  );
+}
 
 // Live microphone recording over this socket:
 //   live:start {title, language} -> creates a "recording" note, opens a Deepgram stream
@@ -37,6 +51,9 @@ export function registerLiveHandlers(socket) {
     let note;
     try {
       await useDailyJob(userId, "live");
+      // The lease marks the recording as alive. If this server crashes, nobody renews
+      // it, and when it runs out a worker writes notes from the transcript saved so far.
+      const lease = newLease();
       note = await Note.create({
         user: userId,
         title: title || defaultTitle(),
@@ -44,6 +61,7 @@ export function registerLiveHandlers(socket) {
         status: "recording",
         progress: 0,
         transcript: { text: "", segments: [], language, source: "speech-to-text" },
+        lease,
       });
 
       const segments = [];
@@ -58,15 +76,20 @@ export function registerLiveHandlers(socket) {
 
       session = {
         noteId: note._id,
+        token: lease.token,
         live,
         segments,
         startedAt: Date.now(),
-        saver: setInterval(() => saveProgress(note._id, segments), SAVE_EVERY_MS),
+        saver: setInterval(
+          () => saveProgress(note._id, lease.token, segments, () => endWithError(NOTE_GONE)),
+          SAVE_EVERY_MS,
+        ),
         limit: setTimeout(
           () => endWithError(`Recordings are limited to ${env.maxLiveMinutes} minutes`),
           env.maxLiveMinutes * 60 * 1000,
         ),
       };
+      stoppers.add(endWithError);
       ack({ noteId: note._id });
       // The tab closed while we were setting up: finish straight away
       if (socket.disconnected) stopSession();
@@ -97,7 +120,7 @@ export function registerLiveHandlers(socket) {
 
   function endWithError(message) {
     socket.emit("live:error", { message });
-    stopSession();
+    return stopSession();
   }
 
   // Safe to call more than once; every caller gets the same result
@@ -106,47 +129,54 @@ export function registerLiveHandlers(socket) {
     session.stopping ??= finishSession(session).finally(() => {
       session = null;
       activeRecorders.delete(userId);
+      stoppers.delete(endWithError);
     });
     return session.stopping;
   }
 }
 
-async function finishSession({ noteId, live, segments, startedAt, saver, limit }) {
+const NOTE_GONE = "This recording's note was deleted, so the recording was stopped.";
+
+async function finishSession({ noteId, token, live, segments, startedAt, saver, limit }) {
   clearInterval(saver);
   clearTimeout(limit);
   await live.finish(); // waits for Deepgram's last words
 
-  const note = await Note.findById(noteId);
-  if (!note) return null; // deleted while recording
-
   const text = segments.map((segment) => segment.text).join(" ");
-  note.set("transcript.text", text);
-  note.set("transcript.segments", segments);
-  note.duration = Math.round((Date.now() - startedAt) / 1000);
-  if (text) {
-    note.status = "queued"; // the worker writes notes + mindmap
-    note.progress = 0;
-  } else {
-    note.status = "failed";
-    note.error = "No speech was detected in the recording";
-  }
-  await note.save();
-  if (text) wakeWorker();
-  return note._id;
-}
-
-// Save the transcript so far, so a crash or restart loses at most a few seconds
-async function saveProgress(noteId, segments) {
-  if (!segments.length) return;
-  await Note.updateOne(
-    { _id: noteId, status: "recording" },
+  const outcome = text
+    ? { status: "queued", progress: 0 } // a worker writes notes + mindmap (it is woken by the change)
+    : { status: "failed", error: "No speech was detected in the recording" };
+  // Only while we still hold the recording's lease: not if the note was deleted, or a
+  // worker already took it over because this server stopped renewing the lease
+  const result = await Note.updateOne(
+    { _id: noteId, "lease.token": token },
     {
       $set: {
+        ...outcome,
+        "transcript.text": text,
+        "transcript.segments": segments,
+        duration: Math.round((Date.now() - startedAt) / 1000),
+      },
+      $unset: { lease: 1 },
+    },
+  );
+  return result.matchedCount ? noteId : null;
+}
+
+// Save the transcript so far and renew the recording's lease, so a crash or restart
+// loses at most a few seconds. If the note is gone (deleted), stop recording.
+async function saveProgress(noteId, token, segments, onNoteGone) {
+  const transcript = segments.length
+    ? {
         "transcript.segments": segments,
         "transcript.text": segments.map((segment) => segment.text).join(" "),
-      },
-    },
-  ).catch((err) => logger.error({ err, noteId: String(noteId) }, "Could not save live transcript"));
+      }
+    : {};
+  try {
+    if (!(await renewLease(noteId, token, transcript))) onNoteGone();
+  } catch (err) {
+    logger.error({ err, noteId: String(noteId) }, "Could not save live transcript");
+  }
 }
 
 function defaultTitle() {

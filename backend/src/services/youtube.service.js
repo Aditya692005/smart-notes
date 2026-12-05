@@ -17,7 +17,10 @@ export function parseYoutubeUrl(url) {
   return match ? `https://www.youtube.com/watch?v=${match[1]}` : null;
 }
 
-async function ytdlp(args, timeoutMs) {
+// yt-dlp failures that are about the connection, not the video: worth retrying later
+const TEMPORARY_FAILURE = /HTTP Error (429|5\d\d)|timed? ?out|temporar|connection|network|urlopen error/i;
+
+async function ytdlp(args, timeoutMs, signal) {
   try {
     const { stdout } = await run(
       env.ytdlpPath,
@@ -26,10 +29,12 @@ async function ytdlp(args, timeoutMs) {
       {
         timeout: timeoutMs,
         maxBuffer: 50 * 1024 * 1024, // video info JSON can be several MB
+        signal, // cancel, e.g. when the note is deleted
       },
     );
     return stdout;
   } catch (err) {
+    if (err.name === "AbortError") throw err;
     if (err.code === "ENOENT") {
       throw new ApiError(500, "yt-dlp is not installed or not on PATH");
     }
@@ -37,13 +42,16 @@ async function ytdlp(args, timeoutMs) {
     const reason =
       err.stderr?.split("\n").reverse().find((line) => line.startsWith("ERROR:"))?.replace(/^ERROR:\s*(\[[^\]]+\]\s*\w+:\s*)?/, "") ||
       err.message;
-    throw new ApiError(422, `YouTube: ${reason.trim()}`);
+    throw new ApiError(422, `YouTube: ${reason.trim()}`, {
+      retryable: Boolean(err.killed) || TEMPORARY_FAILURE.test(reason), // killed = took too long
+    });
   }
 }
 
 // Title, duration, language and which caption tracks exist
-export async function getVideoInfo(url) {
-  const info = JSON.parse(await ytdlp(["--dump-single-json", url], 2 * 60 * 1000));
+// options.signal (AbortSignal) cancels it; the same for the other yt-dlp calls below.
+export async function getVideoInfo(url, { signal } = {}) {
+  const info = JSON.parse(await ytdlp(["--dump-single-json", url], 2 * 60 * 1000, signal));
   if (info.is_live || info.live_status === "is_upcoming") {
     throw new ApiError(422, "Live streams and upcoming premieres can't be processed");
   }
@@ -76,7 +84,7 @@ export function pickCaptionTrack(info) {
 }
 
 // Downloads one caption track and turns it into transcript segments
-export async function getCaptions(url, track, outputBase) {
+export async function getCaptions(url, track, outputBase, { signal } = {}) {
   await ytdlp(
     [
       "--skip-download",
@@ -87,6 +95,7 @@ export async function getCaptions(url, track, outputBase) {
       url,
     ],
     2 * 60 * 1000,
+    signal,
   );
   const file = `${outputBase}.${track.lang}.json3`;
   try {
@@ -97,7 +106,7 @@ export async function getCaptions(url, track, outputBase) {
 }
 
 // Downloads the best audio-only stream; returns the file path
-export async function downloadAudio(url, outputBase) {
+export async function downloadAudio(url, outputBase, { signal } = {}) {
   const stdout = await ytdlp(
     [
       "-f", "bestaudio/best",
@@ -107,6 +116,7 @@ export async function downloadAudio(url, outputBase) {
       url,
     ],
     30 * 60 * 1000,
+    signal,
   );
   return stdout.trim().split("\n").pop();
 }

@@ -15,7 +15,6 @@ vi.hoisted(() => {
   process.env.UPLOAD_DIR = `${process.env.UPLOAD_DIR}-quota`;
 });
 
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 useTestDb();
 

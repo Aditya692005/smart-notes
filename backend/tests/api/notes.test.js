@@ -5,11 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../src/app.js";
 import { env } from "../../src/config/env.js";
 import { Note } from "../../src/models/Note.js";
-import { wakeWorker } from "../../src/jobs/worker.js";
 import { useTestDb } from "../helpers/db.js";
 import { createNote, createUser } from "../helpers/factories.js";
 
-vi.mock("../../src/jobs/worker.js", () => ({ wakeWorker: vi.fn(), startWorker: vi.fn() }));
 
 useTestDb();
 
@@ -247,7 +245,21 @@ describe("POST /api/notes/:id/generate", () => {
 
     expect(res.status).toBe(202);
     expect(res.body.status).toBe("queued");
-    expect(wakeWorker).toHaveBeenCalledOnce();
+  });
+
+  it("starts the retry count afresh for the new job", async () => {
+    const note = await createNote(alice.user, {
+      status: "failed",
+      error: "The free AI models are overloaded right now.",
+      attempts: 4,
+      runAfter: new Date(),
+    });
+    await request(app).post(`/api/notes/${note._id}/generate`).set("Authorization", alice.auth).expect(202);
+
+    const queued = await Note.findById(note._id);
+    expect(queued).toMatchObject({ status: "queued", attempts: 0 });
+    expect(queued.runAfter).toBeUndefined();
+    expect(queued.error).toBeUndefined();
   });
 
   it("refuses a note without a transcript", async () => {
@@ -256,7 +268,6 @@ describe("POST /api/notes/:id/generate", () => {
       .post(`/api/notes/${note._id}/generate`)
       .set("Authorization", alice.auth);
     expect(res.status).toBe(400);
-    expect(wakeWorker).not.toHaveBeenCalled();
   });
 
   it("refuses a note that is still being processed", async () => {

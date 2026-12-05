@@ -37,7 +37,8 @@ export const DEFAULT_LIMITS = {
 // points and mindmap ("reduce"); the detailed notes are the parts' notes in order,
 // under headings with their time in the recording.
 //
-// input: { title, transcript, segments?, onProgress?({ done, total }), log? }
+// input: { title, transcript, segments?, onProgress?({ done, total }), log?, signal? }
+// (signal: an AbortSignal; once aborted, no new AI calls start and running ones are cancelled)
 // returns: { notes: { summary, markdown, keyPoints, actionItems, keywords, mindmap }, parts }
 export async function generateStudyNotes(input, limits = DEFAULT_LIMITS) {
   const generateJson = providers[env.llmProvider];
@@ -56,10 +57,12 @@ export async function generateStudyNotes(input, limits = DEFAULT_LIMITS) {
       system: SINGLE_PASS_PROMPT,
       prompt: buildSinglePassMessage({ title, transcript }),
       schema: StudyNotesSchema,
+      signal: input.signal,
     });
     return { notes, parts: 1 };
   } catch (err) {
     if (!(err instanceof OutputTooLongError) || transcript.length < limits.minSplitChars) throw err;
+    input.signal?.throwIfAborted();
     // The notes didn't fit in one answer: write them in (at least two) parts instead
     log.info({ chars: transcript.length }, "Notes too long for one AI answer, writing them in parts");
     const maxChars = Math.min(limits.partMaxChars, Math.ceil(transcript.length / 2));
@@ -68,7 +71,7 @@ export async function generateStudyNotes(input, limits = DEFAULT_LIMITS) {
 }
 
 async function generateInParts(generateJson, input, maxChars, limits) {
-  const { title, transcript, segments = [], onProgress = () => {} } = input;
+  const { title, transcript, segments = [], onProgress = () => {}, signal } = input;
   const parts = splitTranscript({ text: transcript, segments }, { maxChars });
   const steps = parts.length + 1; // every part, then combining them
   let done = 0;
@@ -76,20 +79,24 @@ async function generateInParts(generateJson, input, maxChars, limits) {
 
   // Map: notes for each part, a few at a time
   const partNotes = await mapWithConcurrency(parts, limits.parallelParts, async (part, index) => {
+    signal?.throwIfAborted();
     const notes = await generateJson({
       system: PART_PROMPT,
       prompt: buildPartMessage({ title, part, index, total: parts.length }),
       schema: PartNotesSchema,
+      signal,
     });
     onProgress({ done: ++done, total: steps });
     return { notes, timeRange: part.timeRange };
   });
 
   // Reduce: one overview from the parts' summaries (small input, small answer)
+  signal?.throwIfAborted();
   const combined = await generateJson({
     system: COMBINE_PROMPT,
     prompt: buildCombineMessage({ title, parts: partNotes }),
     schema: CombinedNotesSchema,
+    signal,
   });
 
   return {

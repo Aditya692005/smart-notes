@@ -7,7 +7,7 @@ const LISTEN_URL =
   "?model=nova-3&smart_format=true&utterances=true&diarize=true&detect_language=true";
 
 // Send an MP3 file to Deepgram and return { text, language, duration, segments }
-export async function transcribeWithDeepgram(filePath) {
+export async function transcribeWithDeepgram(filePath, { signal } = {}) {
   if (!env.deepgramApiKey) {
     throw new Error("DEEPGRAM_API_KEY is not set in backend/.env");
   }
@@ -23,12 +23,16 @@ export async function transcribeWithDeepgram(filePath) {
       "Content-Type": "audio/mpeg",
     },
     body: audio,
+    signal,
   });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const reason = data.err_msg || data.message || res.statusText;
-    throw new ApiError(502, `Speech-to-text failed (${res.status}): ${reason}`);
+    // Busy or down (429, 5xx) may work later; anything else (bad audio, bad key) won't
+    throw new ApiError(502, `Speech-to-text failed (${res.status}): ${reason}`, {
+      retryable: res.status === 429 || res.status >= 500,
+    });
   }
 
   const channel = data.results?.channels?.[0];

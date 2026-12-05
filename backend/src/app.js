@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
+import { isShuttingDown } from "./utils/shutdown.js";
 import { notFound, errorHandler } from "./middleware/error.middleware.js";
 import authRoutes from "./routes/auth.routes.js";
 import noteRoutes from "./routes/note.routes.js";
@@ -50,7 +51,9 @@ app.use(
 app.use(express.json({ limit: "5mb" }));
 
 // Routes
+// For the host's health checks. 503 while shutting down, so no new traffic is sent here.
 app.get("/api/health", (req, res) => {
+  if (isShuttingDown()) return res.status(503).json({ status: "shutting down" });
   res.json({ status: "ok" });
 });
 app.use("/api/auth", authRoutes);
