@@ -50,7 +50,23 @@ flowchart LR
   api -->|"Ask: search, then answer"| llm
 ```
 
-<!-- BENCHMARK: paste the output of `cd backend && npm run benchmark` here -->
+## Performance
+
+Measured on the live deployment (Render's free plan, Gemini and Deepgram free tiers) in December 2026, with `npm run benchmark`: 7 real jobs, 276 minutes of recordings.
+
+| Transcript from | Jobs | Median length | Transcript | Notes | Total (median) | Total (p90) | Speed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| YouTube, captions | 4 | 33.9 min | 58.7 s | 37.4 s | 1 min 38 s | 4 min 33 s | 21x |
+| Uploaded audio / video | 2 | 11.8 min | 33.3 s | 14.3 s | 47.6 s | 1 min 53 s | 15x |
+| Live recording (notes only) | 1 | 2.9 min | - | 12.1 s | 12.2 s | 12.2 s | 14x |
+| **All** | 7 | 30.0 min | 58.7 s | 37.4 s | 1 min 38 s | 4 min 33 s | 16x |
+
+| Notes written with | Jobs | Median length | Median parts | Notes time (median) |
+| --- | --- | --- | --- | --- |
+| One AI call | 6 | 11.8 min | 1 | 36.5 s |
+| Map-reduce (in parts) | 1 | 125.8 min | 4 | 3 min 35 s |
+
+Speed = recording length / processing time, so 16x means an hour of recording is processed in under 4 minutes. Times exclude time waiting in the queue. A two-hour lecture was written as 4 parts and combined, with notes ready in 3.5 minutes. See [Benchmark](#benchmark) to run it yourself.
 
 ## Features
 
