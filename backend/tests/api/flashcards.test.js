@@ -173,11 +173,30 @@ describe("studying", () => {
   it("applies only one of two grades sent at the same moment (double click, two tabs)", async () => {
     const card = await cardDueIn(-1);
 
-    const results = await Promise.all([
-      api(alice).post(`/api/flashcards/${card._id}/review`, { grade: "good" }),
-      api(alice).post(`/api/flashcards/${card._id}/review`, { grade: "easy" }),
-    ]);
+    // Make the two requests really overlap: each one waits at the save until both have
+    // read the card. Left to chance, a slow machine (CI) can finish the first request
+    // before the second starts, and then the second grade is rightly accepted.
+    const save = Flashcard.findOneAndUpdate.bind(Flashcard);
+    let bothRead;
+    const barrier = new Promise((resolve) => (bothRead = resolve));
+    let arrived = 0;
+    const spy = vi.spyOn(Flashcard, "findOneAndUpdate").mockImplementation(async (...args) => {
+      if (++arrived === 2) bothRead();
+      await barrier;
+      return save(...args);
+    });
 
+    let results;
+    try {
+      results = await Promise.all([
+        api(alice).post(`/api/flashcards/${card._id}/review`, { grade: "good" }),
+        api(alice).post(`/api/flashcards/${card._id}/review`, { grade: "easy" }),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(arrived).toBe(2);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await Flashcard.findById(card._id)).review.count).toBe(1);
   });

@@ -202,7 +202,8 @@ describe("uploaded files", () => {
 
     // The finished note is queued for "Ask your notes" indexing
     expect((await Note.findById(queued._id)).searchIndex.status).toBe("pending");
-    expect(wakeIndexer).toHaveBeenCalled();
+    // Called just after that save, so it may not have happened yet when the save shows up
+    await vi.waitFor(() => expect(wakeIndexer).toHaveBeenCalled());
     expect(timings.totalMs).toBeGreaterThanOrEqual(timings.transcriptMs + timings.notesMs);
     await removed(filePath);
     await removed(`${filePath}.speech.mp3`);
